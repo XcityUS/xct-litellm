@@ -35,6 +35,7 @@ export const pageDescriptions: Record<string, string> = {
   "transform-request": "Set up request transformation rules",
   "cost-tracking": "Track and analyze API costs",
   "ui-theme": "Customize dashboard appearance",
+  "two-factor": "Protect your login with an authenticator app",
   "tag-management": "Organize resources with tags",
   prompts: "Manage and version prompt templates",
   skills: "Browse and manage Claude Code skills",

@@ -28,6 +28,7 @@ const LEGACY_PAGE_ROUTES: ReadonlyMap<string, string> = new Map(
     "cost-tracking": "cost-tracking",
     "transform-request": "transform-request",
     "ui-theme": "ui-theme",
+    "two-factor": "two-factor",
     logs: "logs",
     "admin-panel": "admin-panel",
     "logging-and-alerts": "logging-and-alerts",

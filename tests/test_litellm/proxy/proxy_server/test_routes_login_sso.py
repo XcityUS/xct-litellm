@@ -29,7 +29,7 @@ def _install_login_mocks(monkeypatch, raise_on_auth: bool = False) -> None:
     """
     from litellm.proxy import proxy_server as ps
 
-    async def _fake_auth(username, password, master_key, prisma_client, general_settings=None):
+    async def _fake_auth(username, password, master_key, prisma_client, general_settings=None, **_kwargs):
         if raise_on_auth:
             raise Exception("boom-auth-failure")
         fake = MagicMock()

@@ -108,6 +108,31 @@ describe("LoginPage submit payload", () => {
     expect(switchToWorkerUrl).not.toHaveBeenCalled();
   });
 
+  it("asks for the two-factor code when the proxy requires it and sends it on the next submit", async () => {
+    const { TOTP_REQUIRED_MESSAGE } = await import("@/components/networking");
+    mockMutate.mockImplementationOnce((_vars, opts) => opts?.onError?.(new Error(TOTP_REQUIRED_MESSAGE)));
+    const user = userEvent.setup();
+    renderLoginPage();
+    await screen.findByRole("heading", { name: "Login" });
+    expect(screen.queryByLabelText("Two-factor code")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+    await user.click(screen.getByRole("button", { name: "Login" }));
+
+    const codeInput = await screen.findByLabelText("Two-factor code");
+    fireEvent.change(codeInput, { target: { value: " 123456 " } });
+    await user.click(screen.getByRole("button", { name: "Login" }));
+
+    await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(2));
+    expect(mockMutate.mock.calls[1][0]).toStrictEqual({
+      username: "admin",
+      password: "pw",
+      useV3: false,
+      totpCode: "123456",
+    });
+  });
+
   it("submits on Enter from the password field", async () => {
     const user = userEvent.setup();
     renderLoginPage();

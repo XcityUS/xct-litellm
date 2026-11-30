@@ -356,6 +356,13 @@ const menuGroups: MenuGroup[] = [
             roles: all_admin_roles,
           },
           { key: "ui-theme", page: "ui-theme", label: "UI Theme", icon: <Palette {...ICON} />, roles: all_admin_roles },
+          {
+            key: "two-factor",
+            page: "two-factor",
+            label: "Two-Factor Auth",
+            icon: <ShieldCheck {...ICON} />,
+            roles: [...all_admin_roles, ...internalUserRoles],
+          },
         ],
       },
     ],

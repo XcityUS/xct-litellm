@@ -7195,7 +7195,11 @@ export interface LoginRequest {
   username: string;
   password: string;
   useV3?: boolean;
+  totpCode?: string;
 }
+
+/** Message the proxy returns when the account has 2FA enabled and no code was sent. */
+export const TOTP_REQUIRED_MESSAGE = "Two-factor authentication code required";
 
 interface LoginResponse {
   redirect_url: string;
@@ -7204,7 +7208,12 @@ interface LoginResponse {
   expires_in?: number;
 }
 
-export const loginCall = async (username: string, password: string, useV3?: boolean): Promise<LoginResponse> => {
+export const loginCall = async (
+  username: string,
+  password: string,
+  useV3?: boolean,
+  totpCode?: string,
+): Promise<LoginResponse> => {
   const proxyBaseUrl = getProxyBaseUrl();
   const loginPath = useV3 ? "/v3/login" : "/v2/login";
   const loginUrl = proxyBaseUrl ? `${proxyBaseUrl}${loginPath}` : loginPath;
@@ -7212,6 +7221,7 @@ export const loginCall = async (username: string, password: string, useV3?: bool
   const body = JSON.stringify({
     username,
     password,
+    ...(totpCode ? { totp_code: totpCode } : {}),
   });
 
   const response = await apiClient.fetchResponse(loginUrl, {
@@ -7331,6 +7341,30 @@ export interface UserBanner {
 }
 
 export type UserBannerUpdate = Omit<UserBanner, "revision">;
+
+// Xcity: TOTP two-factor authentication self-enrollment
+export interface TwoFactorStatus {
+  user_id: string;
+  enabled: boolean;
+  pending: boolean;
+  managed_by_env: boolean;
+}
+
+export const getTwoFactorStatus = async (accessToken: string): Promise<TwoFactorStatus> => {
+  return await apiClient.get<TwoFactorStatus>("/xct/2fa/status", { accessToken });
+};
+
+export const startTwoFactorSetup = async (accessToken: string): Promise<{ secret: string; otpauth_uri: string }> => {
+  return await apiClient.post<{ secret: string; otpauth_uri: string }>("/xct/2fa/setup", { accessToken });
+};
+
+export const enableTwoFactor = async (accessToken: string, code: string): Promise<{ enabled: boolean }> => {
+  return await apiClient.post<{ enabled: boolean }>("/xct/2fa/enable", { accessToken, body: { code } });
+};
+
+export const disableTwoFactor = async (accessToken: string, code: string): Promise<{ enabled: boolean }> => {
+  return await apiClient.post<{ enabled: boolean }>("/xct/2fa/disable", { accessToken, body: { code } });
+};
 
 export const getUserBanner = async (accessToken: string): Promise<UserBanner> => {
   return await apiClient.get<UserBanner>("/get/user_banner", { accessToken });

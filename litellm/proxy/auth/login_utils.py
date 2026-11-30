@@ -138,6 +138,74 @@ async def authenticate_user(
     master_key: str | None,
     prisma_client: PrismaClient | None,
     general_settings: Mapping[str, object] = MappingProxyType({}),
+    totp_code: str | None = None,
+    client_ip: str | None = None,
+) -> LoginResult:
+    """
+    Xcity-hardened entry point for every username/password UI login.
+
+    Adds, around the upstream credential check:
+    - account / IP lockout after repeated failures (HTTP 429 while locked, even for a
+      correct password, so guessed or replayed passwords cannot get through);
+    - TOTP two-factor authentication for users who enrolled (and for the env admin
+      when ``UI_TOTP_SECRET`` is set), with single-use codes;
+    - one generic error for every bad credential, so usernames cannot be probed.
+    """
+    from litellm.proxy.auth import login_security
+
+    await login_security.ensure_not_locked(username, client_ip)
+    try:
+        result = await _authenticate_user_credentials(
+            username=username,
+            password=password,
+            master_key=master_key,
+            prisma_client=prisma_client,
+            general_settings=general_settings,
+            totp_code=totp_code,
+        )
+    except ProxyException as e:
+        param = getattr(e, "param", None)
+        if param in ("invalid_credentials", "password", "totp_invalid"):
+            await login_security.record_failure(username, client_ip, reason=str(param))
+            raise ProxyException(
+                message=(
+                    login_security.INVALID_TOTP_MESSAGE
+                    if param == "totp_invalid"
+                    else login_security.GENERIC_INVALID_MESSAGE
+                ),
+                type=ProxyErrorTypes.auth_error,
+                param="totp_invalid" if param == "totp_invalid" else "invalid_credentials",
+                code=401,
+            )
+        raise
+    await login_security.record_success(username, client_ip)
+    return result
+
+
+async def _second_factor_check(
+    prisma_client: PrismaClient | None,
+    user_id: str,
+    totp_code: str | None,
+    is_env_admin: bool,
+    user_row: object | None = None,
+) -> None:
+    from litellm.proxy.auth import login_security
+
+    secret: str | None = login_security.env_admin_totp_secret() if is_env_admin else None
+    if secret is None:
+        row = user_row if user_row is not None else await login_security.get_user_row(prisma_client, user_id)
+        if row is not None:
+            secret = login_security.enabled_secret_for_user(row)
+    await login_security.enforce_second_factor(subject=user_id, secret=secret, totp_code_value=totp_code)
+
+
+async def _authenticate_user_credentials(
+    username: str,
+    password: str,
+    master_key: str | None,
+    prisma_client: PrismaClient | None,
+    general_settings: Mapping[str, object] = MappingProxyType({}),
+    totp_code: str | None = None,
 ) -> LoginResult:
     """
     Authenticate a user and generate an API key for UI access.
@@ -234,6 +302,9 @@ async def authenticate_user(
             # checks if user is admin
             key_user_id = os.getenv("PROXY_ADMIN_ID", LITELLM_PROXY_ADMIN_NAME)
 
+        # Password is right; require the second factor before anything is created.
+        await _second_factor_check(prisma_client, key_user_id, totp_code, is_env_admin=True)
+
         # Admin is Authe'd in - generate key for the UI to access Proxy
 
         # ensure this user is set as the proxy admin, in this route there is no sso, we can assume this user is only the admin
@@ -315,13 +386,14 @@ async def authenticate_user(
 
         if _password is None:
             raise ProxyException(
-                message="User has no password set. Please set a password for the user via `/user/update`.",
+                message="Invalid credentials used to access UI.",
                 type=ProxyErrorTypes.auth_error,
                 param="password",
                 code=401,
             )
 
         if verify_password(password, _password):
+            await _second_factor_check(prisma_client, user_id, totp_code, is_env_admin=False, user_row=_user_row)
             await _rehash_password_if_needed(_user_row.user_id, password, _password)
             if os.getenv("DATABASE_URL") is not None:
                 response = await generate_key_helper_fn(
@@ -358,7 +430,7 @@ async def authenticate_user(
             )
         else:
             raise ProxyException(
-                message=f"Invalid credentials used to access UI.\nNot valid credentials for {username}",
+                message="Invalid credentials used to access UI.",
                 type=ProxyErrorTypes.auth_error,
                 param="invalid_credentials",
                 code=401,

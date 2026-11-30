@@ -3,7 +3,7 @@
 import { useLogin } from "@/app/(dashboard)/hooks/login/useLogin";
 import { useUIConfig } from "@/app/(dashboard)/hooks/uiConfig/useUIConfig";
 import LoadingScreen from "@/components/common_components/LoadingScreen";
-import { exchangeLoginCode, getProxyBaseUrl, switchToWorkerUrl } from "@/components/networking";
+import { exchangeLoginCode, getProxyBaseUrl, switchToWorkerUrl, TOTP_REQUIRED_MESSAGE } from "@/components/networking";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/shared/Alert";
 import { PasswordInput } from "@/components/shared/PasswordInput";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -27,6 +27,7 @@ import { useWorker } from "@/hooks/useWorker";
 const loginSchema = z.object({
   username: z.string().min(1, "Please enter your username"),
   password: z.string().min(1, "Please enter your password"),
+  totpCode: z.string().optional(),
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
@@ -64,7 +65,9 @@ function LoginPageContent() {
   const { workers, selectWorker } = useWorker();
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const workerFieldId = useId();
-  const form = useZodForm(loginSchema, { defaultValues: { username: "", password: "" } });
+  const form = useZodForm(loginSchema, { defaultValues: { username: "", password: "", totpCode: "" } });
+  // Shown once the proxy says this account has two-factor authentication enabled.
+  const [needsTotp, setNeedsTotp] = useState(false);
 
   // Pre-select worker from URL param (e.g. /ui/login?worker=team-b)
   useEffect(() => {
@@ -141,7 +144,7 @@ function LoginPageContent() {
     setIsLoading(false);
   }, [isConfigLoading, router, uiConfig]);
 
-  const handleSubmit = ({ username, password }: LoginFormValues) => {
+  const handleSubmit = ({ username, password, totpCode }: LoginFormValues) => {
     // If a worker is selected, point proxyBaseUrl at it before login
     const selectedWorker = workers.find((w) => w.worker_id === selectedWorkerId);
     if (selectedWorker) {
@@ -149,7 +152,12 @@ function LoginPageContent() {
     }
 
     loginMutation.mutate(
-      { username, password, useV3: !!selectedWorker },
+      {
+        username,
+        password,
+        useV3: !!selectedWorker,
+        ...(totpCode?.trim() ? { totpCode: totpCode.trim() } : {}),
+      },
       {
         onSuccess: (data) => {
           // Update the worker context with the selected worker
@@ -167,7 +175,10 @@ function LoginPageContent() {
             }
           }
         },
-        onError: () => {
+        onError: (err) => {
+          if (err instanceof Error && err.message.includes(TOTP_REQUIRED_MESSAGE)) {
+            setNeedsTotp(true);
+          }
           // Reset proxyBaseUrl on login failure
           if (selectedWorker) {
             switchToWorkerUrl(null);
@@ -307,6 +318,24 @@ function LoginPageContent() {
                       />
                     )}
                   </FormField>
+
+                  {needsTotp && (
+                    <FormField control={form.control} name="totpCode" label="Two-factor code">
+                      {({ ref, ...field }) => (
+                        <Input
+                          {...field}
+                          ref={ref}
+                          placeholder="6-digit code from your authenticator app"
+                          autoComplete="one-time-code"
+                          inputMode="numeric"
+                          maxLength={8}
+                          autoFocus
+                          disabled={isLoginLoading}
+                          className="h-10 rounded-md"
+                        />
+                      )}
+                    </FormField>
+                  )}
 
                   <Button type="submit" size="lg" disabled={isLoginLoading} className="w-full">
                     {isLoginLoading && <UiLoadingSpinner className="size-4" role="img" aria-label="loading" />}

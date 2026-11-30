@@ -695,6 +695,9 @@ from litellm.proxy.ui_crud_endpoints.proxy_setting_endpoints import (
 from litellm.proxy.ui_crud_endpoints.user_banner_endpoints import (
     router as user_banner_endpoints_router,
 )
+from litellm.proxy.auth.two_factor_endpoints import (
+    router as xct_two_factor_router,
+)
 from litellm.proxy.utils import (
     PrismaClient,
     ProxyLogging,
@@ -15980,9 +15983,12 @@ async def login(request: Request):
     from litellm.proxy.auth.login_utils import authenticate_user, create_ui_token_object, encode_ui_session_jwt
     from litellm.proxy.utils import get_custom_url
 
+    from litellm.proxy.auth.login_security import get_client_ip
+
     form: Final = await request.form()
     username: Final = str(form.get("username"))
     password: Final = str(form.get("password"))
+    form_totp = form.get("totp_code")
 
     # Authenticate user and get login result
     login_result: Final = await authenticate_user(
@@ -15991,6 +15997,8 @@ async def login(request: Request):
         master_key=master_key,
         prisma_client=prisma_client,
         general_settings=general_settings,
+        totp_code=str(form_totp) if form_totp else None,
+        client_ip=get_client_ip(request),
     )
 
     # Create UI token object
@@ -16061,9 +16069,12 @@ async def login_v2(request: Request):
     from litellm.proxy.utils import get_custom_url
 
     try:
+        from litellm.proxy.auth.login_security import get_client_ip
+
         body: Final = await request.json()
         username: Final = str(body.get("username"))
         password: Final = str(body.get("password"))
+        body_totp = body.get("totp_code")
 
         login_result: Final = await authenticate_user(
             username=username,
@@ -16071,6 +16082,8 @@ async def login_v2(request: Request):
             master_key=master_key,
             prisma_client=prisma_client,
             general_settings=general_settings,
+            totp_code=str(body_totp) if body_totp else None,
+            client_ip=get_client_ip(request),
         )
 
         returned_ui_token_object: Final = create_ui_token_object(
@@ -16132,9 +16145,12 @@ async def login_v3(request: Request):
                 code=status.HTTP_404_NOT_FOUND,
             )
 
+        from litellm.proxy.auth.login_security import get_client_ip
+
         body: Final = await request.json()
         username: Final = str(body.get("username"))
         password: Final = str(body.get("password"))
+        body_totp = body.get("totp_code")
 
         login_result: Final = await authenticate_user(
             username=username,
@@ -16142,6 +16158,8 @@ async def login_v3(request: Request):
             master_key=master_key,
             prisma_client=prisma_client,
             general_settings=general_settings,
+            totp_code=str(body_totp) if body_totp else None,
+            client_ip=get_client_ip(request),
         )
 
         returned_ui_token_object: Final = create_ui_token_object(
@@ -18934,6 +18952,7 @@ app.include_router(debugging_endpoints_router)
 app.include_router(rust_control_plane_router)
 app.include_router(ui_crud_endpoints_router)
 app.include_router(user_banner_endpoints_router)
+app.include_router(xct_two_factor_router)
 app.include_router(team_callback_router)
 app.include_router(budget_management_router)
 app.include_router(model_management_router)
