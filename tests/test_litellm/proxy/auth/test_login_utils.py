@@ -27,6 +27,15 @@ from litellm.proxy.auth.login_utils import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _reset_login_lockout_store():
+    from litellm.proxy.auth import login_security
+
+    login_security._memory_store.clear()
+    yield
+    login_security._memory_store.clear()
+
+
 def test_get_ui_credentials_prefers_explicit_password():
     """The configured UI password should be returned when available."""
     with patch.dict(
@@ -186,7 +195,8 @@ async def test_authenticate_user_invalid_credentials():
         assert exc_info.value.type == ProxyErrorTypes.auth_error
         assert exc_info.value.code == "401"
         assert "Invalid credentials" in exc_info.value.message
-        assert "UI_USERNAME" in exc_info.value.message
+        # Xcity hardening: the error must not hint at the server's credential config.
+        assert "UI_USERNAME" not in exc_info.value.message
 
 
 @pytest.mark.asyncio

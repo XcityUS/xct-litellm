@@ -857,6 +857,11 @@ class LiteLLMRoutes(enum.Enum):
     )
 
     self_managed_routes = [
+        # Xcity: TOTP 2FA self-enrollment. Handlers only act on the caller's own user.
+        "/xct/2fa/status",
+        "/xct/2fa/setup",
+        "/xct/2fa/enable",
+        "/xct/2fa/disable",
         # update_team resolves proxy/org/team admin itself and filters team admins
         # through the team_admin_editable_team_fields setting
         "/team/update",

@@ -265,6 +265,8 @@ def build_ui_login_form(
             <input type="checkbox" id="show-password" onclick="togglePasswordVisibility()">
             <label for="show-password">Show password</label>
         </div>
+        <label for="totp_code">Two-factor code (if enabled)</label>
+        <input type="text" id="totp_code" name="totp_code" placeholder="6-digit code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="8">
         <input type="submit" value="Login">
     </form>
     <script>
