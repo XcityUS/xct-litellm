@@ -69146,6 +69146,21 @@
         "supports_reasoning": true,
         "supports_vision": true
     },
+    "byteplus/dola-seed-audio-1-5-261128": {
+        "litellm_provider": "byteplus",
+        "mode": "audio_speech",
+        "output_cost_per_second": 0.0025,
+        "source": "https://docs.byteplus.com/en/docs/modelark/seed-audio-1-5",
+        "supported_endpoints": [
+            "/v1/audio/speech"
+        ],
+        "supported_modalities": [
+            "text"
+        ],
+        "supported_output_modalities": [
+            "audio"
+        ]
+    },
     "byteplus/deepseek-v3-2-251201": {
         "input_cost_per_token": 0.0,
         "litellm_provider": "byteplus",

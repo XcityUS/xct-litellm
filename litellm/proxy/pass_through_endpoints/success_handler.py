@@ -1,6 +1,6 @@
 import json
 from datetime import datetime
-from typing import Any, Final
+from typing import Any, Final, cast  # noqa: TID251  # legacy payloads are validated at the pricing boundary
 from urllib.parse import urlparse
 
 import httpx
@@ -487,9 +487,30 @@ class PassThroughEndpointLogging:
         the reported value was unusable, where the contract records 0 rather
         than billing an estimate the upstream just contradicted.
         """
-        #########################################################
-        # Check if cost per request is set
-        #########################################################
+        from litellm.llms.byteplus.audio_speech.pricing import (
+            seed_audio_response_cost,
+        )
+
+        request_body: Final = cast(  # cast-ok: pricing validates the legacy untyped pass-through payload
+            object,
+            passthrough_logging_payload.get(  # pyright: ignore[reportUnknownMemberType]  # legacy payload body is intentionally untyped
+                "request_body"
+            ),
+        )
+        response_body: Final = cast(  # cast-ok: pricing validates the legacy untyped pass-through payload
+            object,
+            passthrough_logging_payload.get(  # pyright: ignore[reportUnknownMemberType]  # legacy payload body is intentionally untyped
+                "response_body"
+            ),
+        )
+        dynamic_cost: Final = seed_audio_response_cost(request_body=request_body, response_body=response_body)
+        if dynamic_cost is not None:
+            kwargs["response_cost"] = dynamic_cost  # rebind-ok: logging hooks communicate cost through this payload
+            logging_obj.model_call_details["response_cost"] = (  # rebind-ok: spend logging reads this shared detail
+                dynamic_cost
+            )
+            return kwargs
+
         if has_upstream_reported_usage(logging_obj):
             return kwargs
 
