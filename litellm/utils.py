@@ -9677,6 +9677,12 @@ class ProviderConfigManager:
             )
 
             return MistralTextToSpeechConfig()
+        elif litellm.LlmProviders.BYTEPLUS == provider:
+            from litellm.llms.byteplus.audio_speech import (
+                get_byteplus_text_to_speech_config,
+            )
+
+            return get_byteplus_text_to_speech_config(model)
         elif litellm.LlmProviders.AWS_POLLY == provider:
             from litellm.llms.aws_polly.text_to_speech.transformation import (
                 AWSPollyTextToSpeechConfig,

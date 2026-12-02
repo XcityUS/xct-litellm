@@ -8059,7 +8059,11 @@ async def aspeech(*args, **kwargs) -> HttpxBinaryResponseContent:
         ctx: Final = contextvars.copy_context()
         func_with_context: Final = partial(ctx.run, func)
 
-        _, custom_llm_provider, _, _ = get_llm_provider(model=model, api_base=kwargs.get("api_base", None))
+        _, custom_llm_provider, _, _ = get_llm_provider(
+            model=model,
+            custom_llm_provider=custom_llm_provider,
+            api_base=kwargs.get("api_base", None),
+        )
 
         # Await normally
         init_response: Final = await loop.run_in_executor(None, func_with_context)
@@ -8164,6 +8168,7 @@ def speech(
     if custom_llm_provider == "openai" or (
         custom_llm_provider in litellm.openai_compatible_providers
         and custom_llm_provider not in AZURE_OPENAI_AUDIO_PROVIDERS
+        and custom_llm_provider != "byteplus"
     ):
         if voice is None or not (isinstance(voice, str)):
             raise litellm.BadRequestError(
@@ -8446,6 +8451,36 @@ def speech(
             api_base=api_base,
             api_key=api_key,
             **kwargs,
+        )
+    elif custom_llm_provider == "byteplus":
+        from litellm.llms.byteplus.audio_speech.transformation import (
+            BytePlusSeedAudioConfig,
+        )
+
+        if text_to_speech_provider_config is None:
+            text_to_speech_provider_config = (  # rebind-ok: fills the optional provider config once resolved
+                BytePlusSeedAudioConfig()
+            )
+
+        byteplus_config: Final = cast(  # cast-ok: the branch and fallback above guarantee BytePlus configuration
+            BytePlusSeedAudioConfig, text_to_speech_provider_config
+        )
+        if api_base is not None:
+            litellm_params_dict["api_base"] = api_base
+
+        response = base_llm_http_handler.text_to_speech_handler(  # rebind-ok: provider branches share response
+            model=model,
+            input=input,
+            voice=voice if isinstance(voice, str) else None,
+            text_to_speech_provider_config=byteplus_config,
+            text_to_speech_optional_params=optional_params,
+            custom_llm_provider=custom_llm_provider,
+            litellm_params=litellm_params_dict,
+            logging_obj=logging_obj,
+            timeout=timeout,
+            extra_headers=extra_headers,
+            client=client,
+            _is_async=aspeech or False,
         )
     elif custom_llm_provider == "minimax":
         from litellm.llms.minimax.text_to_speech.transformation import (
