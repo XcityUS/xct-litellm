@@ -1581,7 +1581,16 @@ def completion_cost(
                         video_resolution=video_resolution,
                     )
                 elif call_type in _SPEECH_CALL_TYPES:
-                    prompt_characters = litellm.utils._count_characters(text=prompt)
+                    from litellm.llms.byteplus.audio_speech.seed_tts import (
+                        SEED_TTS_30_MODEL,
+                        seed_tts_billable_characters,
+                    )
+
+                    prompt_characters = (
+                        seed_tts_billable_characters(prompt)
+                        if custom_llm_provider == "byteplus" and model.removeprefix("byteplus/") == SEED_TTS_30_MODEL
+                        else litellm.utils._count_characters(text=prompt)
+                    )
                 elif call_type in _TRANSCRIPTION_CALL_TYPES:
                     # Check _hidden_params first (duration stored there to
                     # avoid polluting the response body), then fall back to

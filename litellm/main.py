@@ -7718,6 +7718,18 @@ async def amoderation(
 ##### Transcription #######################
 
 
+def _hidden_audio_transcription_duration(response: TranscriptionResponse) -> object:
+    raw_hidden_params: Final = cast(  # cast-ok: hidden response metadata is untyped at the Pydantic boundary
+        object, getattr(response, "_hidden_params", None)
+    )
+    if not isinstance(raw_hidden_params, Mapping):
+        return None
+    hidden_params: Final = cast(  # cast-ok: Mapping was validated immediately above
+        Mapping[object, object], raw_hidden_params
+    )
+    return hidden_params.get("audio_transcription_duration")
+
+
 @client
 async def atranscription(*args, **kwargs) -> TranscriptionResponse:
     """
@@ -7763,7 +7775,8 @@ async def atranscription(*args, **kwargs) -> TranscriptionResponse:
         # a plain Transcription is a TranscriptionVerbose/Diarized type.
         if response is not None and not isinstance(response, Coroutine) and file is not None:
             existing_duration: Final = getattr(response, "duration", None)
-            if existing_duration is None:
+            provider_duration: Final = _hidden_audio_transcription_duration(response)
+            if existing_duration is None and provider_duration is None:
                 calculated_duration: Final = calculate_request_duration(file)
                 if calculated_duration is not None:
                     response._hidden_params["audio_transcription_duration"] = calculated_duration
@@ -7781,7 +7794,7 @@ async def atranscription(*args, **kwargs) -> TranscriptionResponse:
 
 
 @client
-def transcription(
+def transcription(  # noqa: C901  # provider dispatch is intentionally centralized in this public endpoint
     model: str,
     file: FileTypes,
     ## OPTIONAL OPENAI PARAMS ##
@@ -7902,7 +7915,9 @@ def transcription(
             litellm_params=litellm_params_dict,
             custom_llm_provider=custom_llm_provider,
         )
-    elif custom_llm_provider == "openai" or (custom_llm_provider in litellm.openai_compatible_providers):
+    elif custom_llm_provider == "openai" or (
+        custom_llm_provider in litellm.openai_compatible_providers and custom_llm_provider != "byteplus"
+    ):
         api_base = (
             api_base
             or litellm.api_base
@@ -7951,6 +7966,31 @@ def transcription(
             provider_config=(
                 provider_config if isinstance(provider_config, NvidiaRivaAudioTranscriptionConfig) else None
             ),
+        )
+    elif custom_llm_provider == "byteplus":
+        from litellm.llms.byteplus.audio_transcription import (
+            BytePlusSeedASRConfig,
+            BytePlusSeedASRHandler,
+        )
+
+        if not isinstance(provider_config, BytePlusSeedASRConfig):
+            raise litellm.BadRequestError(
+                message=f"BytePlus audio transcription model {model!r} is not supported",
+                model=model,
+                llm_provider=custom_llm_provider,
+            )
+        response = BytePlusSeedASRHandler().audio_transcriptions(  # rebind-ok: provider branches share response
+            model=model,
+            audio_file=file,
+            optional_params=optional_params,
+            litellm_params=litellm_params_dict,
+            model_response=model_response,
+            atranscription=atranscription,
+            timeout=timeout,
+            logging_obj=litellm_logging_obj,
+            api_base=api_base,
+            api_key=api_key,
+            provider_config=provider_config,
         )
     elif custom_llm_provider == "soniox":
         from litellm.llms.soniox.audio_transcription.handler import (
@@ -8031,7 +8071,8 @@ def transcription(
     # exposing it in the response body (see sync path comment above).
     if response is not None and not isinstance(response, Coroutine):
         existing_duration: Final = getattr(response, "duration", None)
-        if existing_duration is None:
+        provider_duration: Final = _hidden_audio_transcription_duration(response)
+        if existing_duration is None and provider_duration is None:
             calculated_duration: Final = calculate_request_duration(file)
             if calculated_duration is not None:
                 response._hidden_params["audio_transcription_duration"] = calculated_duration
@@ -8453,26 +8494,26 @@ def speech(
             **kwargs,
         )
     elif custom_llm_provider == "byteplus":
-        from litellm.llms.byteplus.audio_speech.transformation import (
-            BytePlusSeedAudioConfig,
+        from litellm.llms.byteplus.audio_speech.seed_tts import (
+            BytePlusSeedTTSConfig,
         )
 
         if text_to_speech_provider_config is None:
-            text_to_speech_provider_config = (  # rebind-ok: fills the optional provider config once resolved
-                BytePlusSeedAudioConfig()
+            raise litellm.BadRequestError(
+                message=f"BytePlus text-to-speech model {model!r} is not supported",
+                model=model,
+                llm_provider=custom_llm_provider,
             )
-
-        byteplus_config: Final = cast(  # cast-ok: the branch and fallback above guarantee BytePlus configuration
-            BytePlusSeedAudioConfig, text_to_speech_provider_config
-        )
         if api_base is not None:
             litellm_params_dict["api_base"] = api_base
+        if isinstance(text_to_speech_provider_config, BytePlusSeedTTSConfig) and isinstance(voice, str):
+            litellm_params_dict[BytePlusSeedTTSConfig.VOICE_ID_KEY] = voice
 
         response = base_llm_http_handler.text_to_speech_handler(  # rebind-ok: provider branches share response
             model=model,
             input=input,
             voice=voice if isinstance(voice, str) else None,
-            text_to_speech_provider_config=byteplus_config,
+            text_to_speech_provider_config=text_to_speech_provider_config,
             text_to_speech_optional_params=optional_params,
             custom_llm_provider=custom_llm_provider,
             litellm_params=litellm_params_dict,

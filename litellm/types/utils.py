@@ -338,7 +338,9 @@ class ModelInfoBase(ProviderSpecificModelInfo, total=False):
     google_maps_grounding_cost_per_query: ReadOnly[float | None]
     citation_cost_per_token: float | None  # Cost per citation token for Perplexity
     tiered_pricing: list[dict[str, Any]] | None  # Tiered pricing structure for models like Dashscope
+    health_check_voice: ReadOnly[str | None]
     litellm_provider: Required[str]
+    price_provisional: ReadOnly[bool | None]
     mode: Required[
         Literal[
             "completion",

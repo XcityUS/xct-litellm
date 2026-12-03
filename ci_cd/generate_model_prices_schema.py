@@ -28,6 +28,7 @@ EXTRA_BOOLEAN_KEYS = frozenset(
         "use_openai_responses_path",
         "bedrock_converse_supports_strict_tools",
         "thinking_always_on",
+        "price_provisional",
     }
 )
 
@@ -236,6 +237,7 @@ def string_key_schemas(modes: tuple) -> dict[str, JsonSchema]:
         },
         "comment": STRING,
         "notes": STRING,
+        "health_check_voice": STRING,
         "audio_transcription_config": STRING,
         "vertex_ai_audio_api": {
             "type": "string",

@@ -8756,6 +8756,14 @@ class ProviderConfigManager:
             )
 
             return SonioxAudioTranscriptionConfig()
+        elif litellm.LlmProviders.BYTEPLUS == provider:
+            from litellm.llms.byteplus.audio_transcription.transformation import (
+                SEED_ASR_STREAMING_20_MODEL,
+                BytePlusSeedASRConfig,
+            )
+
+            if model == SEED_ASR_STREAMING_20_MODEL:
+                return BytePlusSeedASRConfig()
         elif litellm.LlmProviders.VERTEX_AI == provider:
             bare_vertex_model: Final = model.removeprefix("vertex_ai/")
             if bare_vertex_model.startswith("gemini") and "transcribe" in bare_vertex_model:
