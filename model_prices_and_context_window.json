@@ -69146,6 +69146,39 @@
         "supports_reasoning": true,
         "supports_vision": true
     },
+    "byteplus/dola-seed-tts-3.0": {
+        "health_check_voice": "multi_female_skye_v3_uranus_bigtts",
+        "input_cost_per_character": 0.00002,
+        "litellm_provider": "byteplus",
+        "mode": "audio_speech",
+        "source": "https://docs.byteplus.com/en/docs/byteplusvoice/seed-tts-3-0-http-streaming",
+        "supported_endpoints": [
+            "/v1/audio/speech"
+        ],
+        "supported_modalities": [
+            "text"
+        ],
+        "supported_output_modalities": [
+            "audio"
+        ]
+    },
+    "byteplus/dola-seed-asr-streaming-2.0": {
+        "input_cost_per_second": 0.00016666666666666666,
+        "litellm_provider": "byteplus",
+        "mode": "audio_transcription",
+        "notes": "Provisional price: $0.60 per audio hour; official pricing has not been verified.",
+        "price_provisional": true,
+        "source": "https://docs.byteplus.com/en/docs/byteplusvoice/asrstreaming",
+        "supported_endpoints": [
+            "/v1/audio/transcriptions"
+        ],
+        "supported_modalities": [
+            "audio"
+        ],
+        "supported_output_modalities": [
+            "text"
+        ]
+    },
     "byteplus/dola-seed-audio-1-5-261128": {
         "litellm_provider": "byteplus",
         "mode": "audio_speech",
