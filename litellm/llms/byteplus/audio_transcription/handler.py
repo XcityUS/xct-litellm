@@ -305,11 +305,11 @@ def _transcription_result(payload: Mapping[str, object]) -> tuple[str, float]:
     text: Final = result.get("text") if result is not None else None
     audio_info: Final = _string_keyed_mapping(payload.get("audio_info"))
     duration_ms: Final = audio_info.get("duration") if audio_info is not None else None
-    if not isinstance(text, str):
-        raise BytePlusSeedASRException(status_code=502, message="BytePlus Seed ASR response omitted result.text")
     if isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float)) or duration_ms < 0:
         raise BytePlusSeedASRException(status_code=502, message="BytePlus Seed ASR response omitted audio duration")
-    return text, float(duration_ms) / 1_000
+    if text is not None and not isinstance(text, str):
+        raise BytePlusSeedASRException(status_code=502, message="BytePlus Seed ASR returned invalid result.text")
+    return text or "", float(duration_ms) / 1_000
 
 
 class BytePlusSeedASRHandler:

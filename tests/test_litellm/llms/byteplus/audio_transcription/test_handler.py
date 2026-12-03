@@ -21,6 +21,7 @@ from litellm.llms.byteplus.audio_transcription.handler import (
     _direct_audio_format,
     _encode_packet,
     _ffmpeg_to_pcm,
+    _transcription_result,
 )
 from litellm.llms.byteplus.audio_transcription.transformation import (
     SEED_ASR_RESOURCE_ID,
@@ -239,6 +240,13 @@ def test_ffmpeg_missing_returns_actionable_bad_request(monkeypatch: pytest.Monke
     assert exc_info.value.status_code == 400
     assert "mp3, wav, ogg/opus" in exc_info.value.message
     assert "install ffmpeg" in exc_info.value.message
+
+
+def test_silence_response_returns_empty_transcript_with_duration() -> None:
+    text, duration = _transcription_result({"audio_info": {"duration": 1_250}})
+
+    assert text == ""
+    assert duration == pytest.approx(1.25)
 
 
 @pytest.mark.asyncio
