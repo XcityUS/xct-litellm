@@ -8,11 +8,12 @@ import struct
 import subprocess
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from contextlib import AbstractAsyncContextManager
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol, cast  # noqa: TID251  # websocket JSON is runtime-validated
 
 from websockets.asyncio.client import connect
 
-from litellm.litellm_core_utils.audio_utils.utils import get_audio_file_name, process_audio_file
+from litellm.litellm_core_utils.audio_utils.utils import process_audio_file
 from litellm.types.utils import FileTypes, TranscriptionResponse
 
 from .transformation import BytePlusSeedASRConfig, BytePlusSeedASRException
@@ -32,6 +33,35 @@ _AUDIO_CHUNK_INTERVAL_SECONDS: Final = 0.2
 _MAX_INPUT_BYTES: Final = 100 * 1024 * 1024
 _MAX_PCM_BYTES: Final = 256 * 1024 * 1024
 _MAX_WEBSOCKET_MESSAGE_BYTES: Final = 8 * 1024 * 1024
+_DIRECT_FORMAT_BY_EXTENSION: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "mp3": "mp3",
+        "wav": "wav",
+        "wave": "wav",
+        "ogg": "ogg",
+        "oga": "ogg",
+        "opus": "ogg",
+        "pcm": "pcm",
+        "raw": "pcm",
+        "s16le": "pcm",
+    }
+)
+_DIRECT_FORMAT_BY_CONTENT_TYPE: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "audio/mpeg": "mp3",
+        "audio/mp3": "mp3",
+        "audio/wav": "wav",
+        "audio/wave": "wav",
+        "audio/x-wav": "wav",
+        "audio/ogg": "ogg",
+        "audio/opus": "ogg",
+        "application/ogg": "ogg",
+        "audio/l16": "pcm",
+        "audio/pcm": "pcm",
+        "audio/x-pcm": "pcm",
+    }
+)
+_DIRECT_FORMATS_MESSAGE: Final = "mp3, wav, ogg/opus, and 16 kHz mono s16le pcm"
 
 
 class _WebSocketConnection(Protocol):
@@ -156,12 +186,50 @@ def _provider_error(packet: _ParsedPacket) -> BytePlusSeedASRException:
     return BytePlusSeedASRException(status_code=502, message=final_message)
 
 
+def _explicit_content_type(audio_file: FileTypes) -> str | None:
+    if isinstance(audio_file, tuple) and len(audio_file) >= 3:
+        tuple_content_type: Final = audio_file[2]
+        if isinstance(tuple_content_type, str) and tuple_content_type:
+            return tuple_content_type
+    attribute_content_type: Final = getattr(audio_file, "content_type", None)
+    return attribute_content_type if isinstance(attribute_content_type, str) and attribute_content_type else None
+
+
+def _direct_audio_format(filename: str, content_type: str | None) -> str | None:
+    extension: Final = filename.rsplit(".", maxsplit=1)[-1].lower() if "." in filename else ""
+    extension_format: Final = _DIRECT_FORMAT_BY_EXTENSION.get(extension)
+    if extension_format is not None:
+        return extension_format
+    if content_type is None:
+        return None
+    normalized_content_type: Final = content_type.split(";", maxsplit=1)[0].strip().lower()
+    return _DIRECT_FORMAT_BY_CONTENT_TYPE.get(normalized_content_type)
+
+
+def _audio_request_config(audio_format: str) -> Mapping[str, object]:
+    if audio_format != "pcm":
+        return {"format": audio_format}
+    return {
+        "format": "pcm",
+        "codec": "raw",
+        "rate": 16_000,
+        "bits": 16,
+        "channel": 1,
+    }
+
+
 def _ffmpeg_to_pcm(audio: bytes, timeout: float) -> bytes:
     if len(audio) > _MAX_INPUT_BYTES:
         raise BytePlusSeedASRException(status_code=400, message="Audio file exceeds the BytePlus Seed ASR size limit")
     ffmpeg: Final = shutil.which("ffmpeg")
     if ffmpeg is None:
-        raise BytePlusSeedASRException(status_code=500, message="ffmpeg is required for BytePlus Seed ASR")
+        raise BytePlusSeedASRException(
+            status_code=400,
+            message=(
+                f"Unsupported audio format. Upload {_DIRECT_FORMATS_MESSAGE} directly, "
+                "or install ffmpeg to convert other formats."
+            ),
+        )
     command: Final = (
         ffmpeg,
         "-hide_banner",
@@ -203,11 +271,11 @@ def _ffmpeg_to_pcm(audio: bytes, timeout: float) -> bytes:
 
 async def _send_audio(
     websocket: _WebSocketConnection,
-    pcm: bytes,
+    audio: bytes,
     sleep: Callable[[float], Awaitable[None]],
 ) -> None:
     chunks: Final = tuple(
-        pcm[offset : offset + _AUDIO_CHUNK_BYTES] for offset in range(0, len(pcm), _AUDIO_CHUNK_BYTES)
+        audio[offset : offset + _AUDIO_CHUNK_BYTES] for offset in range(0, len(audio), _AUDIO_CHUNK_BYTES)
     )
     for index, chunk in enumerate(chunks):
         is_last = index == len(chunks) - 1
@@ -305,7 +373,23 @@ class BytePlusSeedASRHandler:
         provider_config: BytePlusSeedASRConfig,
     ) -> TranscriptionResponse:
         processed_audio: Final = process_audio_file(audio_file)
-        pcm: Final = await asyncio.to_thread(self._audio_converter, processed_audio.file_content, timeout)
+        if not processed_audio.file_content:
+            raise BytePlusSeedASRException(status_code=400, message="Audio file is empty")
+        if len(processed_audio.file_content) > _MAX_INPUT_BYTES:
+            raise BytePlusSeedASRException(
+                status_code=400,
+                message="Audio file exceeds the BytePlus Seed ASR size limit",
+            )
+        direct_format: Final = _direct_audio_format(
+            processed_audio.filename,
+            _explicit_content_type(audio_file),
+        )
+        if direct_format is None:
+            audio = await asyncio.to_thread(self._audio_converter, processed_audio.file_content, timeout)
+            audio_format = "pcm"
+        else:
+            audio = processed_audio.file_content
+            audio_format = direct_format
         headers: Final = provider_config.validate_environment(
             headers={},  # mutable-ok: provider config requires a mutable header dictionary
             model=model,
@@ -324,13 +408,7 @@ class BytePlusSeedASRHandler:
         )
         request_body: Final = {  # mutable-ok: provider request JSON must remain a dictionary for logging
             "user": {"uid": "tokenhub"},  # mutable-ok: provider request JSON object
-            "audio": {  # mutable-ok: provider request JSON object
-                "format": "pcm",
-                "codec": "raw",
-                "rate": 16_000,
-                "bits": 16,
-                "channel": 1,
-            },
+            "audio": dict(_audio_request_config(audio_format)),  # mutable-ok: provider request JSON object
             "request": {  # mutable-ok: provider request JSON object
                 "model_name": "bigmodel",
                 "enable_itn": True,
@@ -342,7 +420,7 @@ class BytePlusSeedASRHandler:
             _LoggingHooks, logging_obj
         )
         logging_hooks.pre_call(
-            input=get_audio_file_name(audio_file),
+            input=processed_audio.filename,
             api_key="",
             additional_args={  # mutable-ok: logger contract requires a dictionary
                 "api_base": websocket_url,
@@ -369,7 +447,7 @@ class BytePlusSeedASRHandler:
                     initial_packet: Final = _decode_packet(await websocket.recv())
                     if initial_packet.message_type == _ERROR_RESPONSE:
                         raise _provider_error(initial_packet)
-                    sender: Final = asyncio.create_task(_send_audio(websocket, pcm, self._sleep))
+                    sender: Final = asyncio.create_task(_send_audio(websocket, audio, self._sleep))
                     try:
                         final_payload: Final = await _receive_final(websocket)
                         await sender
@@ -395,7 +473,7 @@ class BytePlusSeedASRHandler:
             "audio_transcription_duration": duration_seconds,
         }
         logging_hooks.post_call(
-            input=get_audio_file_name(audio_file),
+            input=processed_audio.filename,
             api_key="",
             additional_args={  # mutable-ok: logger contract requires a dictionary
                 "complete_input_dict": request_body

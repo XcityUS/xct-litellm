@@ -11852,6 +11852,7 @@ async def audio_transcriptions(
         file_content: Final = await file.read()
         file_object: Final = io.BytesIO(file_content)
         file_object.name = file.filename
+        file_object.content_type = file.content_type
         data["file"] = file_object
 
         try:
