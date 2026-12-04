@@ -10,6 +10,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError
 
 import litellm
 from litellm.llms.base_llm.chat.transformation import BaseLLMException
@@ -44,6 +45,7 @@ _FORMAT_MAPPINGS: Final[Mapping[str, str]] = MappingProxyType(
         "ogg_opus": "ogg_opus",
     }
 )
+_NO_SETTINGS: Final[Mapping[str, object]] = MappingProxyType({})
 _CONTENT_TYPES: Final[Mapping[str, str]] = MappingProxyType(
     {
         "mp3": "audio/mpeg",
@@ -52,6 +54,16 @@ _CONTENT_TYPES: Final[Mapping[str, str]] = MappingProxyType(
         "ogg_opus": "audio/ogg",
     }
 )
+
+
+class _SeedTTSVoiceSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    speed: float | None = Field(default=None, ge=0.5, le=2.0)
+    volume: float | None = Field(default=None, ge=0.5, le=2.0)
+    pitch: int | None = Field(default=None, ge=-12, le=12)
+    instructions: tuple[StrictStr, ...] | None = Field(default=None, strict=False)
+    similarity_boost: bool | None = None
 
 
 def _string_keyed_mapping(value: object) -> Mapping[str, object] | None:
@@ -65,6 +77,50 @@ def _string_keyed_mapping(value: object) -> Mapping[str, object] | None:
     return cast(  # cast-ok: every key is validated as a string before this mapping crosses the boundary
         Mapping[str, object], raw_mapping
     )
+
+
+def _bad_request(model: str, message: str) -> litellm.BadRequestError:
+    return litellm.BadRequestError(message=message, model=model, llm_provider="byteplus")
+
+
+def _language_code(model: str, value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise _bad_request(model, "language_code must be a non-empty string for BytePlus Seed TTS")
+    return value.strip()
+
+
+def _voice_settings(
+    model: str, nested: object, speed: object, instructions: object
+) -> dict[str, object] | None:  # mutable-ok: the provider request JSON needs a plain dict
+    nested_settings: Final = _NO_SETTINGS if nested is None else _string_keyed_mapping(nested)
+    if nested_settings is None:
+        raise _bad_request(model, "voice_settings must be an object for BytePlus Seed TTS")
+    top_level: Final = MappingProxyType(
+        {
+            key: value
+            for key, value in (
+                ("speed", speed),
+                ("instructions", (instructions,) if isinstance(instructions, str) else instructions),
+            )
+            if value is not None
+        }
+    )
+    merged: Final = {  # mutable-ok: strict pydantic validation only accepts a plain dict
+        **nested_settings,
+        **top_level,
+    }
+    if not merged:
+        return None
+    try:
+        settings: Final = _SeedTTSVoiceSettings.model_validate(merged)
+    except ValidationError as exc:
+        details: Final = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in exc.errors()
+        )
+        raise _bad_request(model, f"Invalid BytePlus Seed TTS voice_settings: {details}") from exc
+    return settings.model_dump(mode="json", exclude_none=True)
 
 
 def _is_cjk_ideograph(character: str) -> bool:
@@ -146,7 +202,11 @@ class BytePlusSeedTTSConfig(BaseTextToSpeechConfig):
     def get_supported_openai_params(
         self, model: str
     ) -> list[str]:  # mutable-ok: the provider base-class contract requires a list
-        return ["response_format"]  # mutable-ok: the provider base-class contract requires a list
+        return [  # mutable-ok: the provider base-class contract requires a list
+            "response_format",
+            "speed",
+            "instructions",
+        ]
 
     def map_openai_params(
         self,
@@ -158,6 +218,8 @@ class BytePlusSeedTTSConfig(BaseTextToSpeechConfig):
     ) -> tuple[str | None, dict[str, object]]:  # mutable-ok: required by the provider base-class interface
         params: Final = dict(optional_params)  # mutable-ok: a private copy is consumed while mapping parameters
         response_format: Final = params.pop("response_format", "mp3")
+        speed: Final = params.pop("speed", None)
+        instructions: Final = params.pop("instructions", None)
         unsupported: Final = tuple(params)
         if unsupported and not drop_params:
             raise litellm.BadRequestError(
@@ -171,9 +233,18 @@ class BytePlusSeedTTSConfig(BaseTextToSpeechConfig):
                 model=model,
                 llm_provider="byteplus",
             )
+        request_kwargs: Final = kwargs if kwargs is not None else _NO_SETTINGS
+        language_code: Final = _language_code(model, request_kwargs.get("language_code"))
+        voice_settings: Final = _voice_settings(model, request_kwargs.get("voice_settings"), speed, instructions)
         voice_id: Final = voice.strip() if isinstance(voice, str) and voice.strip() else DEFAULT_SEED_TTS_VOICE
         return voice_id, {  # mutable-ok: the provider base-class contract requires a dictionary
-            "output_format": _FORMAT_MAPPINGS[response_format]
+            key: value
+            for key, value in (
+                ("output_format", _FORMAT_MAPPINGS[response_format]),
+                ("language_code", language_code),
+                ("voice_settings", voice_settings),
+            )
+            if value is not None
         }
 
     def validate_environment(
@@ -228,14 +299,18 @@ class BytePlusSeedTTSConfig(BaseTextToSpeechConfig):
         if not isinstance(raw_format, str) or raw_format not in _CONTENT_TYPES:
             raise ValueError("BytePlus Seed TTS output_format must be a supported string")
         sample_rate: Final = 48_000 if raw_format == "ogg_opus" else 24_000
+        language_code: Final = optional_params.get("language_code")
+        voice_settings: Final = _string_keyed_mapping(optional_params.get("voice_settings"))
+        body_fields: Final[tuple[tuple[str, object], ...]] = (
+            ("model_id", model),
+            ("text", input),
+            ("output_format", {"format": raw_format, "sample_rate": sample_rate}),  # mutable-ok: provider request JSON
+            ("language_code", language_code if isinstance(language_code, str) else None),
+            ("voice_settings", voice_settings),
+        )
         return TextToSpeechRequestData(
             dict_body={  # mutable-ok: provider request JSON object
-                "model_id": model,
-                "text": input,
-                "output_format": {  # mutable-ok: provider request JSON object
-                    "format": raw_format,
-                    "sample_rate": sample_rate,
-                },
+                key: value for key, value in body_fields if value is not None
             }
         )
 
