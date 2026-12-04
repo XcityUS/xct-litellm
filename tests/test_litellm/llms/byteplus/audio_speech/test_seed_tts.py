@@ -117,3 +117,83 @@ async def test_aspeech_routes_seed_tts_with_x_api_key(
     assert route.calls.last.request.headers["X-Api-Key"] == "test-seed-speech-key"
     assert "Authorization" not in route.calls.last.request.headers
     assert response.response.content == b"mp3-data"
+
+
+@pytest.mark.asyncio
+async def test_aspeech_sends_voice_settings_with_top_level_precedence(
+    respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(litellm, "disable_aiohttp_transport", True)
+    url: Final = "https://voice.example.com/api/v3/text-to-speech/multi_female_skye_v3_uranus_bigtts/streaming"
+    route: Final = respx_mock.post(url).mock(return_value=httpx.Response(200, content=_jsonl_audio(b"mp3-data")))
+
+    await aspeech(
+        model=SEED_TTS_30_MODEL,
+        input="Hello from X City Token Hub.",
+        voice=DEFAULT_SEED_TTS_VOICE,
+        speed=1.5,
+        instructions="Speak warmly",
+        custom_llm_provider="byteplus",
+        api_base="https://voice.example.com",
+        api_key="test-seed-speech-key",
+        language_code="yue",
+        voice_settings={"speed": 0.8, "volume": 1.2, "pitch": 3, "instructions": ["Speak slowly"]},
+    )
+
+    request_body: Final = json.loads(route.calls.last.request.content)
+    assert request_body["language_code"] == "yue"
+    assert request_body["voice_settings"] == {
+        "speed": 1.5,
+        "volume": 1.2,
+        "pitch": 3,
+        "instructions": ["Speak warmly"],
+    }
+
+
+def test_keeps_nested_voice_settings_when_top_level_is_absent() -> None:
+    config: Final = BytePlusSeedTTSConfig()
+    voice, optional_params = config.map_openai_params(
+        model=SEED_TTS_30_MODEL,
+        optional_params={},
+        voice=None,
+        kwargs={"language_code": "zh-CN-x-sichuan", "voice_settings": {"speed": 0.8, "similarity_boost": True}},
+    )
+    request: Final = config.transform_text_to_speech_request(
+        model=SEED_TTS_30_MODEL,
+        input="Hello",
+        voice=voice,
+        optional_params=optional_params,
+        litellm_params={},
+        headers={},
+    )
+
+    assert request["dict_body"]["language_code"] == "zh-CN-x-sichuan"
+    assert request["dict_body"]["voice_settings"] == {"speed": 0.8, "similarity_boost": True}
+
+
+@pytest.mark.parametrize(
+    ("optional_params", "kwargs"),
+    [
+        pytest.param({"speed": 2.5}, {}, id="speed-above-range"),
+        pytest.param({"speed": 0.4}, {}, id="speed-below-range"),
+        pytest.param({"speed": True}, {}, id="speed-bool"),
+        pytest.param({"instructions": 3}, {}, id="instructions-not-text"),
+        pytest.param({}, {"voice_settings": {"pitch": 13}}, id="pitch-above-range"),
+        pytest.param({}, {"voice_settings": {"pitch": 1.5}}, id="pitch-not-integer"),
+        pytest.param({}, {"voice_settings": {"volume": 2.1}}, id="volume-above-range"),
+        pytest.param({}, {"voice_settings": {"instructions": [1]}}, id="instruction-item-not-text"),
+        pytest.param({}, {"voice_settings": {"similarity_boost": "yes"}}, id="similarity-boost-not-bool"),
+        pytest.param({}, {"voice_settings": {"tempo": 1.0}}, id="unknown-setting"),
+        pytest.param({}, {"voice_settings": "fast"}, id="voice-settings-not-object"),
+        pytest.param({}, {"language_code": " "}, id="language-code-blank"),
+        pytest.param({}, {"language_code": 5}, id="language-code-not-text"),
+    ],
+)
+def test_rejects_invalid_voice_controls(optional_params: dict[str, object], kwargs: dict[str, object]) -> None:
+    with pytest.raises(litellm.BadRequestError):
+        BytePlusSeedTTSConfig().map_openai_params(
+            model=SEED_TTS_30_MODEL,
+            optional_params=optional_params,
+            voice=None,
+            kwargs=kwargs,
+        )
