@@ -8921,6 +8921,31 @@ class Router:
         if backend_rate:
             model_info["output_cost_per_token"] = backend_rate
 
+    @staticmethod
+    def _builtin_video_resolution_rates(
+        model_info: Mapping[str, object], backend_model: str, custom_llm_provider: str | None
+    ) -> Mapping[str, float]:
+        """Built-in per-resolution video rates the deployment's own flat per-second pricing would otherwise shadow"""
+        if model_info.get("output_cost_per_second") is None:
+            return MappingProxyType({})
+        try:
+            backend_info: Final = litellm.get_model_info(model=backend_model, custom_llm_provider=custom_llm_provider)
+        except Exception:  # noqa: BLE001  # get_model_info raises plain Exception for an unmapped backend model
+            return MappingProxyType({})
+        backend_entry: Final = litellm.model_cost.get(backend_info.get("key") or "")
+        if not isinstance(backend_entry, dict):
+            return MappingProxyType({})
+        return MappingProxyType(
+            {
+                field: float(rate)
+                for field, rate in backend_entry.items()
+                if field.startswith("output_cost_per_second_")
+                and isinstance(rate, int | float)
+                and not isinstance(rate, bool)
+                and model_info.get(field) is None
+            }
+        )
+
     def _create_deployment(
         self,
         deployment_info: dict,
@@ -8991,6 +9016,13 @@ class Router:
                 model_info=_model_info,
                 backend_model=deployment.litellm_params.model,
                 custom_llm_provider=deployment.litellm_params.custom_llm_provider,
+            )
+            _model_info.update(
+                Router._builtin_video_resolution_rates(
+                    model_info=_model_info,
+                    backend_model=deployment.litellm_params.model,
+                    custom_llm_provider=deployment.litellm_params.custom_llm_provider,
+                )
             )
 
             ## REGISTER MODEL INFO IN LITELLM MODEL COST MAP
@@ -10029,6 +10061,13 @@ class Router:
             model_info=model_info,
             backend_model=deployment.litellm_params.model,
             custom_llm_provider=deployment.litellm_params.custom_llm_provider,
+        )
+        model_info.update(
+            Router._builtin_video_resolution_rates(
+                model_info=model_info,
+                backend_model=deployment.litellm_params.model,
+                custom_llm_provider=deployment.litellm_params.custom_llm_provider,
+            )
         )
         return model_info
 

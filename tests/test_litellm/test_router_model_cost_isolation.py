@@ -2392,3 +2392,118 @@ def test_price_data_reload_refreshes_the_cached_model_group_and_deployment_info(
 
     assert router.cached_model_group_info("grp").input_cost_per_token == new_price
     assert router.cached_deployment_model_info("dep-a", "openai/gpt-4o")["input_cost_per_token"] == new_price
+
+
+_SEEDANCE_BACKEND = "byteplus/dreamina-seedance-2-0-260128"
+
+
+def _seedance_video_cost(router_model_id: str, resolution: str | None, seconds: float = 5.0) -> float:
+    from litellm.types.videos.main import VideoObject
+
+    video = VideoObject(id="cgt-x", object="video", status="completed", created_at=0, seconds=str(int(seconds)))
+    video.usage = {"duration_seconds": seconds, **({"video_resolution": resolution} if resolution else {})}
+    return litellm.completion_cost(
+        completion_response=video,
+        model=_SEEDANCE_BACKEND,
+        custom_llm_provider="byteplus",
+        call_type="avideo_status",
+        custom_pricing=True,
+        router_model_id=router_model_id,
+    )
+
+
+@pytest.mark.usefixtures("local_model_cost_map")
+def test_flat_per_second_deployment_bills_each_resolution_at_its_builtin_tier():
+    """
+    Regression: a DB deployment with token custom pricing on litellm_params and only
+    a flat output_cost_per_second (plus a 1080p override) in model_info billed a 480p
+    clip at the flat rate, because its standalone cost entry never saw the cost map's
+    per-resolution rates. Tiers the deployment sets must still win.
+    """
+    deploy_id = "seedance-flat-per-second"
+    builtin = litellm.model_cost[_SEEDANCE_BACKEND]
+    flat_rate = builtin["output_cost_per_second"] * 1.5
+    own_1080p = builtin["output_cost_per_second_1080p"] * 0.5
+    assert builtin["output_cost_per_second_480p"] < flat_rate
+
+    model_keys = {
+        deploy_id: litellm.model_cost.get(deploy_id),
+        _SEEDANCE_BACKEND: copy.deepcopy(builtin),
+    }
+    try:
+        Router(
+            model_list=[
+                {
+                    "model_name": "dreamina-seedance-2-0-260128",
+                    "litellm_params": {
+                        "model": _SEEDANCE_BACKEND,
+                        "custom_llm_provider": "byteplus",
+                        "api_key": "fake-key",
+                        "input_cost_per_token": 6.4e-6,
+                        "output_cost_per_token": 7e-6,
+                    },
+                    "model_info": {
+                        "id": deploy_id,
+                        "db_model": True,
+                        "mode": "video_generation",
+                        "output_cost_per_second": flat_rate,
+                        "output_cost_per_second_1080p": own_1080p,
+                    },
+                }
+            ],
+        )
+
+        for resolution in ("480p", "720p", "4k"):
+            assert _seedance_video_cost(deploy_id, resolution) == pytest.approx(
+                builtin[f"output_cost_per_second_{resolution}"] * 5
+            ), resolution
+        assert _seedance_video_cost(deploy_id, "1080p") == pytest.approx(own_1080p * 5)
+        assert _seedance_video_cost(deploy_id, None) == pytest.approx(flat_rate * 5)
+        assert _seedance_video_cost(deploy_id, "2k") == pytest.approx(flat_rate * 5)
+        assert _seedance_video_cost(deploy_id, "480p", seconds=10.0) == pytest.approx(
+            builtin["output_cost_per_second_480p"] * 10
+        )
+    finally:
+        _restore_model_cost_entries(model_keys)
+
+
+@pytest.mark.usefixtures("local_model_cost_map")
+def test_builtin_video_resolution_rates_only_fill_gaps_in_per_second_pricing():
+    builtin = litellm.model_cost[_SEEDANCE_BACKEND]
+    builtin_tiers = {k: v for k, v in builtin.items() if k.startswith("output_cost_per_second_")}
+    assert {"output_cost_per_second_480p", "output_cost_per_second_1080p"} <= builtin_tiers.keys()
+
+    filled = Router._builtin_video_resolution_rates(
+        model_info={"output_cost_per_second": 1.0, "output_cost_per_second_1080p": 9.0},
+        backend_model=_SEEDANCE_BACKEND,
+        custom_llm_provider="byteplus",
+    )
+    assert dict(filled) == {k: v for k, v in builtin_tiers.items() if k != "output_cost_per_second_1080p"}
+
+    assert not Router._builtin_video_resolution_rates(
+        model_info={"output_cost_per_token": 7e-6},
+        backend_model=_SEEDANCE_BACKEND,
+        custom_llm_provider="byteplus",
+    )
+    assert not Router._builtin_video_resolution_rates(
+        model_info={"output_cost_per_second": 1.0},
+        backend_model="byteplus/this-endpoint-does-not-exist-x9y8z7",
+        custom_llm_provider="byteplus",
+    )
+
+
+@pytest.mark.usefixtures("local_model_cost_map")
+def test_price_data_reload_payload_keeps_builtin_video_resolution_rates():
+    """A price data reload rebuilds the entry from the deployment alone, so it must
+    pick up the same per-resolution rates a fresh boot registers."""
+    builtin = litellm.model_cost[_SEEDANCE_BACKEND]
+    payload = Router._deployment_model_cost_payload(
+        deployment=Deployment(
+            model_name="seedance",
+            litellm_params=LiteLLM_Params(model=_SEEDANCE_BACKEND, custom_llm_provider="byteplus"),
+            model_info=ModelInfo(id="seedance-reload", output_cost_per_second=1.0),
+        )
+    )
+
+    assert payload["output_cost_per_second"] == 1.0
+    assert payload["output_cost_per_second_480p"] == builtin["output_cost_per_second_480p"]
