@@ -1518,7 +1518,7 @@ def completion_cost(
                     )
                 elif call_type in _VIDEO_CALL_TYPES:
                     ### VIDEO GENERATION COST CALCULATION ###
-                    _video_model_info: ModelInfo | None = _deployment_model_info(
+                    _video_model_info: ModelInfo | None = _video_deployment_model_info(
                         litellm_logging_obj, custom_pricing, router_model_id
                     )
 
@@ -2029,6 +2029,31 @@ def _deployment_model_info(
         ),
         None,
     )
+
+
+def _video_deployment_model_info(
+    litellm_logging_obj: LitellmLoggingObject | None,
+    custom_pricing: bool | None,
+    router_model_id: str | None,
+) -> ModelInfo | None:
+    """XCT: when the router-registered price entry is not found (router_model_id is
+    not passed on the /v1/videos path), the fallback metadata.model_info carries no
+    prices for DB models whose custom pricing lives in litellm_params, so video
+    billed $0. Layer the litellm_params price keys on top of that fallback."""
+    deployment_info: Final = _deployment_model_info(litellm_logging_obj, custom_pricing, router_model_id)
+    if router_model_id is not None and router_model_id in litellm.model_cost:
+        return deployment_info
+    litellm_params: Final = getattr(litellm_logging_obj, "litellm_params", None) if custom_pricing else None
+    if not litellm_params:
+        return deployment_info
+    overrides: Final = {
+        k: v
+        for k, v in litellm_params.items()
+        if v is not None and isinstance(k, str) and k.startswith(("output_cost_per_", "input_cost_per_"))
+    }
+    if not overrides:
+        return deployment_info
+    return cast(ModelInfo, {**(deployment_info or {}), **overrides})
 
 
 def _ocr_model_info(
