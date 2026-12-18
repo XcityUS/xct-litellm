@@ -2041,8 +2041,9 @@ def _video_deployment_model_info(
     prices for DB models whose custom pricing lives in litellm_params, so video
     billed $0. Layer the litellm_params price keys on top of that fallback."""
     deployment_info: Final = _deployment_model_info(litellm_logging_obj, custom_pricing, router_model_id)
-    if router_model_id is not None and router_model_id in litellm.model_cost:
-        return deployment_info
+    # The router-registered entry (litellm.model_cost[router_model_id]) can also
+    # lack output_cost_per_video_per_second, so always layer the deployment's own
+    # litellm_params prices on top.
     litellm_params: Final = getattr(litellm_logging_obj, "litellm_params", None) if custom_pricing else None
     if not litellm_params:
         return deployment_info
