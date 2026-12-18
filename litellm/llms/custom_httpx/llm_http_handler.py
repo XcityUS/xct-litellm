@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import ssl
 from collections.abc import AsyncIterator, Coroutine, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -309,6 +310,16 @@ def _collect_ws_project_quota_callbacks() -> tuple[ProjectQuotaCallback, ...]:
         if callable(getattr(callback, "enforce_project_io_token_quota_for_frame", None))
     )
 
+
+
+def _video_api_base_requires_json(api_base: str | None) -> bool:
+    """XCT: some OpenAI-compatible video gateways (Huarui HK -> Tencent WAND) reject
+    multipart and only accept a JSON body. Hosts listed in LITELLM_VIDEO_JSON_API_HOSTS
+    (comma separated; default huaruiai.com) get JSON when no file is attached."""
+    if not api_base:
+        return False
+    hosts = os.getenv("LITELLM_VIDEO_JSON_API_HOSTS", "huaruiai.com")
+    return any(h.strip() and h.strip() in api_base for h in hosts.split(","))
 
 class BaseLLMHTTPHandler:
     async def _make_common_async_call(
@@ -7282,7 +7293,7 @@ class BaseLLMHTTPHandler:
                     files=files,
                     timeout=timeout,
                 )
-            elif video_generation_provider_config.use_multipart_form_data():
+            elif video_generation_provider_config.use_multipart_form_data() and not _video_api_base_requires_json(api_base):
                 response = sync_httpx_client.post(  # rebind-ok: one of three mutually-exclusive branches
                     url=api_base,
                     headers=headers,
@@ -7389,7 +7400,7 @@ class BaseLLMHTTPHandler:
                     files=files,
                     timeout=timeout,
                 )
-            elif video_generation_provider_config.use_multipart_form_data():
+            elif video_generation_provider_config.use_multipart_form_data() and not _video_api_base_requires_json(api_base):
                 response = await async_httpx_client.post(  # rebind-ok: one of three mutually-exclusive branches
                     url=api_base,
                     headers=headers,
