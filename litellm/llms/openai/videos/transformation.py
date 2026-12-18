@@ -194,6 +194,18 @@ class OpenAIVideoConfig(BaseVideoConfig):
                     usage_data["duration_seconds"] = float(video_obj.seconds)
                 except (ValueError, TypeError):
                     pass
+        # XCT: OpenAI-compatible gateways (e.g. Huarui HK / Tencent WAND) may omit
+        # `seconds` in the create response; bill from the requested duration.
+        if "duration_seconds" not in usage_data and request_data:
+            try:
+                _req_seconds = request_data.get("seconds")
+                if _req_seconds is not None and float(_req_seconds) > 0:
+                    usage_data["duration_seconds"] = float(_req_seconds)
+            except (ValueError, TypeError):
+                pass
+            _req_meta = request_data.get("metadata")
+            if isinstance(_req_meta, dict) and _req_meta.get("resolution"):
+                usage_data["video_resolution"] = str(_req_meta["resolution"])
         video_obj.usage = usage_data
 
         return video_obj
