@@ -139,6 +139,16 @@ def video_generation(
     ...
 
 
+def _custom_pricing_kwargs(kwargs: dict) -> dict:
+    """Deployment price fields from the call kwargs (router merges deployment litellm_params in)."""
+    return {
+        k: v
+        for k, v in kwargs.items()
+        if v is not None and isinstance(k, str) and k.startswith(("output_cost_per_", "input_cost_per_"))
+    }
+
+
+
 @overload
 def video_generation(
     prompt: str,
@@ -236,6 +246,11 @@ def video_generation(
             litellm_params={
                 "litellm_call_id": litellm_call_id,
                 **video_generation_request_params,
+                # XCT: on the proxy the logging object is created before the
+                # router picks a deployment, so the deployment's custom prices
+                # (output_cost_per_video_per_second etc.) never reached cost
+                # calculation and DB-priced video models billed $0.
+                **_custom_pricing_kwargs(kwargs),
             },
             custom_llm_provider=custom_llm_provider,
         )
