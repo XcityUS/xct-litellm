@@ -242,7 +242,26 @@ def get_spend_logs_id(call_type: str, response_obj: dict, kwargs: dict) -> str |
     )
     if resolved_id is not None and call_type == CallTypes.aretrieve_batch.value:
         return f"{resolved_id}{BATCH_COST_REQUEST_ID_SUFFIX}"
+    # XCT: every poll of GET /videos/{id} returns the same video id, so all polls
+    # shared one request_id and SpendLogs (unique request_id, skip_duplicates) kept
+    # only the first, still-running $0 poll. Async video providers (BytePlus) bill on
+    # the poll that sees completion, so that charged row was silently dropped.
+    # Give each status poll its own row.
+    _call_id: Final = kwargs.get("litellm_call_id")
+    if (
+        resolved_id is not None
+        and call_type in _VIDEO_STATUS_CALL_TYPES
+        and isinstance(_call_id, str)
+        and _call_id
+        and _call_id != resolved_id
+    ):
+        return f"{resolved_id}_status_{_call_id}"
     return resolved_id
+
+
+_VIDEO_STATUS_CALL_TYPES: Final = frozenset(
+    {"avideo_status", "video_status", CallTypes.video_retrieve.value, CallTypes.avideo_retrieve.value}
+)
 
 
 _MISSING_ATTRIBUTE: Final = object()

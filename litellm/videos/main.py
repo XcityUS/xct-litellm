@@ -634,6 +634,7 @@ def video_remix(
             litellm_params={
                 "litellm_call_id": litellm_call_id,
                 **video_remix_request_params,
+                **_custom_pricing_kwargs(kwargs),
             },
             custom_llm_provider=custom_llm_provider,
         )
@@ -1066,6 +1067,7 @@ def video_status(
             litellm_params={
                 "litellm_call_id": litellm_call_id,
                 **video_status_request_params,
+                **_custom_pricing_kwargs(kwargs),
             },
             custom_llm_provider=custom_llm_provider,
         )
@@ -1199,7 +1201,7 @@ def video_create_character(
             model="",
             user=kwargs.get("user"),
             optional_params=dict(request_params),
-            litellm_params={"litellm_call_id": litellm_call_id, **request_params},
+            litellm_params={"litellm_call_id": litellm_call_id, **request_params, **_custom_pricing_kwargs(kwargs)},
             custom_llm_provider=custom_llm_provider,
         )
 
@@ -1324,7 +1326,7 @@ def video_get_character(
             model="",
             user=kwargs.get("user"),
             optional_params=dict(request_params),
-            litellm_params={"litellm_call_id": litellm_call_id, **request_params},
+            litellm_params={"litellm_call_id": litellm_call_id, **request_params, **_custom_pricing_kwargs(kwargs)},
             custom_llm_provider=custom_llm_provider,
         )
 
@@ -1457,7 +1459,7 @@ def video_edit(
             model="",
             user=kwargs.get("user"),
             optional_params=dict(request_params),
-            litellm_params={"litellm_call_id": litellm_call_id, **request_params},
+            litellm_params={"litellm_call_id": litellm_call_id, **request_params, **_custom_pricing_kwargs(kwargs)},
             custom_llm_provider=custom_llm_provider,
         )
 
@@ -1595,7 +1597,7 @@ def video_extension(
             model="",
             user=kwargs.get("user"),
             optional_params=dict(request_params),
-            litellm_params={"litellm_call_id": litellm_call_id, **request_params},
+            litellm_params={"litellm_call_id": litellm_call_id, **request_params, **_custom_pricing_kwargs(kwargs)},
             custom_llm_provider=custom_llm_provider,
         )
 
