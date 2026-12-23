@@ -1505,7 +1505,16 @@ def completion_cost(
                 if CostCalculatorUtils._call_type_has_image_response(call_type) and isinstance(
                     completion_response, ImageResponse
                 ):
-                    ### IMAGE GENERATION COST CALCULATION ###
+                    if custom_llm_provider == "byteplus" and custom_pricing:
+                        image_prices = _media_deployment_model_info(litellm_logging_obj, custom_pricing, router_model_id)
+                        if image_prices is not None and image_prices.get("output_cost_per_image") is not None:
+                            from litellm.llms.byteplus.image_generation.cost_calculator import cost_calculator
+
+                            return cost_calculator(
+                                model=model,
+                                image_response=completion_response,
+                                output_rate=image_prices["output_cost_per_image"],
+                            )
                     return CostCalculatorUtils.route_image_generation_cost_calculator(
                         model=model,
                         custom_llm_provider=custom_llm_provider,
@@ -1518,7 +1527,16 @@ def completion_cost(
                     )
                 elif call_type in _VIDEO_CALL_TYPES:
                     ### VIDEO GENERATION COST CALCULATION ###
-                    _video_model_info: ModelInfo | None = _video_deployment_model_info(
+                    from litellm.types.videos.main import VideoObject
+
+                    if (
+                        isinstance(completion_response, VideoObject)
+                        and completion_response.wallet_debit_queued
+                        and completion_response.settled_usage is not None
+                    ):
+                        # The database winner queued this exact amount for the wallet.
+                        return completion_response.settled_usage.provider_reported_cost_usd
+                    _video_model_info: ModelInfo | None = _media_deployment_model_info(
                         litellm_logging_obj, custom_pricing, router_model_id
                     )
 
@@ -2031,7 +2049,7 @@ def _deployment_model_info(
     )
 
 
-def _video_deployment_model_info(
+def _media_deployment_model_info(
     litellm_logging_obj: LitellmLoggingObject | None,
     custom_pricing: bool | None,
     router_model_id: str | None,

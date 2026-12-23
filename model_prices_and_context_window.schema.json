@@ -604,6 +604,10 @@
           "type": "number",
           "minimum": 0
         },
+        "output_cost_per_video_token_with_video": {
+          "type": "number",
+          "minimum": 0
+        },
         "output_dbu_cost_per_token": {
           "type": "number",
           "minimum": 0

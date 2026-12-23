@@ -1862,6 +1862,31 @@ model LiteLLM_OAuthAuthorizationCode {
   @@index([client_id, expires_at], map: "LiteLLM_OAuthAuthorizationCode_client_expires_idx")
 }
 
+// The provider task is the billing identity across all replicas and polls.
+model LiteLLM_BytePlusVideoTask {
+  task_id         String    @id
+  owner_id        String?
+  model           String
+  has_video_input Boolean
+  provider_model  String?
+  resolution      String?
+  created_at      DateTime  @default(now()) @client.Timestamptz(6)
+  claimed_at      DateTime? @client.Timestamptz(6)
+  settled_usage   Json?
+  debit           Json?
+  retry_at        DateTime? @client.Timestamptz(6)
+  attempts        Int       @default(0)
+  wallet_status   Int?
+  key_hash        String?
+  poll_at         DateTime? @client.Timestamptz(6)
+  poll_attempts   Int       @default(0)
+  poll_status     String?
+
+  @@index([poll_at])
+  @@index([retry_at])
+  @@index([created_at])
+}
+
 model LiteLLM_AssetVerification {
   id              String   @id
   owner_id        String

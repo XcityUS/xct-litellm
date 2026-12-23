@@ -7343,6 +7343,16 @@ class BaseLLMHTTPHandler:
         Async version of the video generation handler.
         Uses async HTTP client to make requests.
         """
+        from litellm.llms.byteplus.videos.billing import video_billing
+        from litellm.llms.byteplus.videos.transformation import BytePlusVideoConfig
+
+        billing = video_billing.get()
+        if billing is not None and isinstance(video_generation_provider_config, BytePlusVideoConfig):
+            try:
+                billing = await billing.ensure_available(model)
+            except PermissionError as exc:
+                raise video_generation_provider_config.get_error_class("Video access denied", 403, {}) from exc
+
         if client is None or not isinstance(client, AsyncHTTPHandler):
             async_httpx_client = get_async_httpx_client(
                 llm_provider=litellm.LlmProviders(custom_llm_provider),
@@ -7421,6 +7431,8 @@ class BaseLLMHTTPHandler:
                 provider_config=video_generation_provider_config,
             )
 
+        if billing is not None and isinstance(video_generation_provider_config, BytePlusVideoConfig):
+            return await video_generation_provider_config.transform_gateway_response(response, billing, model, data)
         return video_generation_provider_config.transform_video_create_response(
             model=model,
             raw_response=response,
@@ -8653,13 +8665,13 @@ class BaseLLMHTTPHandler:
         video_id: str,
         video_status_provider_config: BaseVideoConfig,
         custom_llm_provider: str,
-        litellm_params,
-        logging_obj,
+        litellm_params: GenericLiteLLMParams,
+        logging_obj: LiteLLMLoggingObj,
         extra_headers: dict[str, object] | None = None,
         extra_body: dict[str, object] | None = None,
         timeout: float | None = None,
         _is_async: bool = False,
-        client=None,
+        client: HTTPHandler | AsyncHTTPHandler | None = None,
         api_key: str | None = None,
     ):
         """
@@ -8758,12 +8770,12 @@ class BaseLLMHTTPHandler:
         video_id: str,
         video_status_provider_config: BaseVideoConfig,
         custom_llm_provider: str,
-        litellm_params,
-        logging_obj,
+        litellm_params: GenericLiteLLMParams,
+        logging_obj: LiteLLMLoggingObj,
         extra_headers: dict[str, object] | None = None,
         extra_body: dict[str, object] | None = None,
         timeout: float | None = None,
-        client=None,
+        client: HTTPHandler | AsyncHTTPHandler | None = None,
         api_key: str | None = None,
     ):
         """
@@ -8830,17 +8842,23 @@ class BaseLLMHTTPHandler:
                     url=url,
                     headers=headers,
                 )
-            return video_status_provider_config.transform_video_status_retrieve_response(
-                raw_response=response,
-                logging_obj=logging_obj,
-                custom_llm_provider=custom_llm_provider,
-            )
-
         except Exception as e:
             raise self._handle_error(
                 e=e,
                 provider_config=video_status_provider_config,
             )
+
+        from litellm.llms.byteplus.videos.billing import video_billing
+        from litellm.llms.byteplus.videos.transformation import BytePlusVideoConfig
+
+        billing: Final = video_billing.get()
+        if billing is not None and isinstance(video_status_provider_config, BytePlusVideoConfig):
+            return await video_status_provider_config.transform_gateway_response(response, billing)
+        return video_status_provider_config.transform_video_status_retrieve_response(
+            raw_response=response,
+            logging_obj=logging_obj,
+            custom_llm_provider=custom_llm_provider,
+        )
 
     ###### CONTAINER HANDLER ######
     def container_create_handler(

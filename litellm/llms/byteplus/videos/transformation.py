@@ -1,15 +1,19 @@
 import math
 import time
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Final, Protocol
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
 from httpx._types import RequestFiles
+from pydantic import TypeAdapter
 
 import litellm
+from litellm.caching.in_memory_cache import InMemoryCache
 from litellm.litellm_core_utils.url_utils import encode_url_path_segment
 from litellm.llms.base_llm.chat.transformation import BaseLLMException
 from litellm.llms.base_llm.videos.transformation import BaseVideoConfig
+from litellm.llms.byteplus.videos.billing import VideoBilling, video_billing
 from litellm.llms.custom_httpx.http_handler import (
     AsyncHTTPHandler,
     HTTPHandler,
@@ -36,23 +40,31 @@ DEFAULT_BASE_URL = "https://ark.ap-southeast.bytepluses.com/api/v3"
 VIDEO_TASKS_ENDPOINT = "contents/generations/tasks"
 
 
-# Video ids whose successful completion has already been billed, with the
-# timestamp of that charge. Ark keeps a task for 7 days, so entries older than
-# that can never be polled again.
+# Standalone SDK only. TokenHub bypasses both local caches and uses PostgreSQL.
 _CHARGED_VIDEO_IDS: dict[str, float] = {}
 _CHARGE_TTL_SECONDS = 7 * 24 * 60 * 60
 _CHARGE_CACHE_MAX = 10_000
+_TASK_RESPONSE: Final = TypeAdapter(dict[str, object])
+
+
+class ReferenceCache(Protocol):
+    def set_cache(self, key: str, value: bool) -> object: ...
+    def get_cache(self, key: str) -> object: ...
+    def delete_cache(self, key: str) -> object: ...
+
+
+def _reference_cache() -> ReferenceCache:
+    return InMemoryCache(max_size_in_memory=_CHARGE_CACHE_MAX, default_ttl=_CHARGE_TTL_SECONDS)
+
+
+_REFERENCE_VIDEO_TASKS: Final = _reference_cache()
 
 
 def _claim_video_charge(video_id: str | None) -> bool:
     """
     True the first time a given video id is seen as successfully completed.
 
-    In-process by design: the gateway runs as a single replica, and the
-    alternative (a Redis round trip from the transform layer) would drag proxy
-    internals into the provider config. If this service is ever scaled out,
-    move this claim into the shared DualCache — otherwise each replica could
-    bill the same video once.
+    Only used by SDK callers outside a gateway billing scope.
     """
     if not video_id:
         return True
@@ -267,15 +279,46 @@ class BytePlusVideoConfig(BaseVideoConfig):
             "succeeded": "completed",
             "failed": "failed",
             "cancelled": "failed",
+            "canceled": "failed",
+            "expired": "failed",
         }
         return status_map.get((status or "").lower(), "queued")
+
+    async def transform_gateway_response(
+        self,
+        raw_response: httpx.Response,
+        billing: VideoBilling,
+        model: str | None = None,
+        request_data: Mapping[str, object] | None = None,
+        *,
+        download: bool = False,
+    ) -> VideoObject:
+        payload: Final = _TASK_RESPONSE.validate_python(raw_response.json())
+        task_id: Final = payload.get("id")
+        if not isinstance(task_id, str) or not task_id:
+            raise ValueError("BytePlus video response is missing a task id")
+        video: Final = self._build_video_object(payload, model, "byteplus", request_data, shared=True)
+        try:
+            await billing.process(
+                video,
+                task_id=task_id,
+                submitted_model=model,
+                download=download,
+                has_video_input=self._has_video_input(request_data),
+                resolution=self._resolution_bucket(payload, request_data),
+            )
+        except PermissionError as exc:
+            raise BaseLLMException(status_code=403, message="Video access denied", headers={}) from exc
+        return video
 
     def _build_video_object(
         self,
         response_data: dict[str, Any],
         model: str | None,
         custom_llm_provider: str | None,
-        request_data: dict | None = None,
+        request_data: Mapping[str, object] | None = None,
+        *,
+        shared: bool = False,
     ) -> VideoObject:
         video_data: dict[str, Any] = {
             "id": response_data.get("id", ""),
@@ -328,7 +371,11 @@ class BytePlusVideoConfig(BaseVideoConfig):
         # request_id and would collapse, but the incremental key/user spend
         # counters would not.
         usage_data: dict[str, Any] = {}
-        if video_data["status"] == "completed" and _claim_video_charge(response_data.get("id") or video_obj.id):
+        task_id: Final = str(response_data.get("id") or video_obj.id)
+        has_video_input: Final = self._has_video_input(request_data)
+        if not shared and task_id and has_video_input and video_data["status"] in ("queued", "in_progress"):
+            _REFERENCE_VIDEO_TASKS.set_cache(task_id, True)
+        if video_data["status"] == "completed" and (shared or _claim_video_charge(task_id)):
             if getattr(video_obj, "seconds", None):
                 try:
                     usage_data["duration_seconds"] = float(video_obj.seconds)
@@ -348,14 +395,18 @@ class BytePlusVideoConfig(BaseVideoConfig):
                 # BytePlus never sets this; without it LiteLLM cannot pick the
                 # per-resolution rate and silently falls back to a flat one.
                 usage_data["video_resolution"] = resolution
-            if self._has_video_input(request_data):
+            if has_video_input or (not shared and task_id and _REFERENCE_VIDEO_TASKS.get_cache(task_id)):
                 usage_data["has_video_input"] = True
+        if not shared and task_id and video_data["status"] in ("failed", "completed"):
+            _REFERENCE_VIDEO_TASKS.delete_cache(task_id)
         video_obj.usage = usage_data
 
         return video_obj
 
     @staticmethod
-    def _resolution_bucket(response_data: dict[str, Any], request_data: dict | None) -> str | None:
+    def _resolution_bucket(
+        response_data: Mapping[str, object], request_data: Mapping[str, object] | None
+    ) -> str | None:
         """Normalize the output resolution to 480p/720p/1080p/4k."""
         raw = response_data.get("resolution")
         if not raw and request_data:
@@ -371,7 +422,7 @@ class BytePlusVideoConfig(BaseVideoConfig):
         return text or None
 
     @staticmethod
-    def _has_video_input(request_data: dict | None) -> bool:
+    def _has_video_input(request_data: Mapping[str, object] | None) -> bool:
         """True when the request carried a reference video (cheaper per token)."""
         if not request_data:
             return False
@@ -386,9 +437,11 @@ class BytePlusVideoConfig(BaseVideoConfig):
         raw_response: httpx.Response,
         logging_obj: LiteLLMLoggingObj,
         custom_llm_provider: str | None = None,
-        request_data: dict | None = None,
+        request_data: Mapping[str, object] | None = None,
     ) -> VideoObject:
-        return self._build_video_object(raw_response.json(), model, custom_llm_provider, request_data)
+        return self._build_video_object(
+            _TASK_RESPONSE.validate_python(raw_response.json()), model, custom_llm_provider, request_data
+        )
 
     def transform_video_status_retrieve_request(
         self,
@@ -408,7 +461,7 @@ class BytePlusVideoConfig(BaseVideoConfig):
         logging_obj: LiteLLMLoggingObj,
         custom_llm_provider: str | None = None,
     ) -> VideoObject:
-        return self._build_video_object(raw_response.json(), None, custom_llm_provider)
+        return self._build_video_object(_TASK_RESPONSE.validate_python(raw_response.json()), None, custom_llm_provider)
 
     def transform_video_content_request(
         self,
@@ -478,6 +531,11 @@ class BytePlusVideoConfig(BaseVideoConfig):
         raw_response: httpx.Response,
         logging_obj: LiteLLMLoggingObj,
     ) -> bytes:
+        billing: Final = video_billing.get()
+        if billing is not None:
+            job: Final = await self.transform_gateway_response(raw_response, billing, download=True)
+            if job.status != "completed":
+                raise BaseLLMException(status_code=409, message="Video is not ready", headers={})
         video_url = self._extract_video_url_from_response(raw_response.json())
         async_httpx_client: AsyncHTTPHandler = get_async_httpx_client(
             llm_provider=litellm.LlmProviders.BYTEPLUS,
@@ -575,7 +633,9 @@ class BytePlusVideoConfig(BaseVideoConfig):
     def transform_video_extension_response(self, raw_response, logging_obj, custom_llm_provider=None):
         raise NotImplementedError("video extension is not supported for BytePlus")
 
-    def get_error_class(self, error_message: str, status_code: int, headers: dict | httpx.Headers) -> BaseLLMException:
+    def get_error_class(
+        self, error_message: str, status_code: int, headers: dict[str, str] | httpx.Headers
+    ) -> BaseLLMException:
         raise BaseLLMException(
             status_code=status_code,
             message=error_message,

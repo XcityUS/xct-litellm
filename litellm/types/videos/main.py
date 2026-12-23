@@ -6,6 +6,13 @@ from pydantic import BaseModel
 from typing_extensions import ReadOnly, TypedDict
 
 
+class SettledVideoUsage(BaseModel):
+    completion_tokens: int
+    has_video_input: bool
+    video_resolution: str | None
+    provider_reported_cost_usd: float
+
+
 class VideoObject(BaseModel):
     """Represents a generated video object."""
 
@@ -22,10 +29,18 @@ class VideoObject(BaseModel):
     size: str | None = None
     model: str | None = None
     usage: dict[str, Any] | None = None
+    settled_usage: SettledVideoUsage | None = None
     _hidden_params: dict[str, builtins.object] = {}
     output_url: str | None = None
     last_frame_url: str | None = None
     seed: int | None = None
+
+    def mark_wallet_debit_queued(self) -> None:
+        self._hidden_params["wallet_debit_queued"] = True
+
+    @property
+    def wallet_debit_queued(self) -> bool:
+        return self._hidden_params.get("wallet_debit_queued") is True
 
     def __contains__(self, key) -> bool:
         # Define custom behavior for the 'in' operator

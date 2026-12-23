@@ -513,7 +513,12 @@ async def new_user(
     ```
     """
     try:
-        from litellm.proxy.proxy_server import _license_check, general_settings, prisma_client
+        from litellm.proxy.proxy_server import (
+            _invalidate_spend_counter,
+            _license_check,
+            general_settings,
+            prisma_client,
+        )
 
         if prisma_client is None:
             raise HTTPException(status_code=400, detail=CommonProxyErrors.db_not_connected_error.value)
@@ -568,6 +573,11 @@ async def new_user(
         organization_ids: Final = cast(list[str] | None, data_json.pop("organizations", None))
 
         response: Final = await generate_key_helper_fn(request_type="user", **data_json, llm_router=None)
+        # A re-created user ID can have a stale cross-pod counter. Never reset the
+        # database balance after creation, since another key may already have spent.
+        user_id: Final = cast(str | None, response.get("user_id"))
+        if user_id:
+            await _invalidate_spend_counter(counter_key=f"spend:user:{user_id}")
         # Admin UI Logic
         # Add User to Team and Organization
         # if team_id passed add this user to the team
@@ -590,7 +600,6 @@ async def new_user(
                 prisma_client=prisma_client,
             )
 
-        user_id: Final = cast(str | None, response.get("user_id", None))
         attached_team_ids: Final = (
             await _fetch_user_team_ids(user_id=user_id, prisma_client=prisma_client)
             if user_id is not None and (_team_id is not None or teams is not None)

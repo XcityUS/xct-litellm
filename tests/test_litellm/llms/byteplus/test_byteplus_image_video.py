@@ -101,6 +101,24 @@ class TestBytePlusImageGeneration:
         )
         assert out.data[0].url == "https://example.com/img.jpeg"
 
+    def test_dynamic_output_price_counts_only_returned_images(self):
+        from types import SimpleNamespace
+
+        from litellm.litellm_core_utils.litellm_logging import use_custom_pricing_for_model
+
+        price = 0.0123
+        log = SimpleNamespace(litellm_params={"input_cost_per_image": 9, "output_cost_per_image": price})
+        response = ImageResponse(data=[{"url": "a"}, {"url": "b"}])
+        assert litellm.completion_cost(
+            completion_response=response,
+            model="byteplus/isolated-unknown-image",
+            custom_llm_provider="byteplus",
+            litellm_logging_obj=log,
+            custom_pricing=use_custom_pricing_for_model(log.litellm_params),
+            call_type="image_generation",
+            n=5,
+        ) == pytest.approx(2 * price)
+
     def test_cost_calculator(self, monkeypatch):
         monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
         litellm.model_cost = litellm.get_model_cost_map(url="")

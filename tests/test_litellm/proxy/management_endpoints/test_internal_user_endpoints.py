@@ -1157,8 +1157,10 @@ async def test_new_user_non_admin_omits_permissions_succeeds(mocker):
         user_id="org-admin", user_role=LitellmUserRoles.ORG_ADMIN
     )
 
+    invalidate = mocker.patch("litellm.proxy.proxy_server._invalidate_spend_counter", new_callable=mocker.AsyncMock)
     result = await new_user(data=data, user_api_key_dict=caller)
     assert result is not None
+    invalidate.assert_awaited_once_with(counter_key="spend:user:alice")
 
 
 @pytest.mark.asyncio

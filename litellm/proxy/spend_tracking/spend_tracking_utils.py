@@ -230,11 +230,12 @@ def _get_spend_logs_metadata(
 BATCH_COST_REQUEST_ID_SUFFIX: Final = "_batch_cost"
 
 
-def get_spend_logs_id(call_type: str, response_obj: dict, kwargs: dict) -> str | None:
-    standard_logging_payload = kwargs.get("standard_logging_object")
+def get_spend_logs_id(call_type: str, response_obj: Mapping[str, object], kwargs: Mapping[str, object]) -> str | None:
+    raw: Final = kwargs.get("standard_logging_object")
+    standard_logging_payload: Final = cast(Mapping[str, object], raw if isinstance(raw, dict) else {})
     candidate_ids: Final = (
         response_obj.get("id"),
-        standard_logging_payload.get("id") if isinstance(standard_logging_payload, dict) else None,
+        standard_logging_payload.get("id"),
         kwargs.get("litellm_call_id"),
     )
     resolved_id: Final = next(
@@ -256,6 +257,12 @@ def get_spend_logs_id(call_type: str, response_obj: dict, kwargs: dict) -> str |
         and _call_id != resolved_id
     ):
         return f"{resolved_id}_status_{_call_id}"
+    if resolved_id is not None and call_type in _VIDEO_STATUS_CALL_TYPES:
+        provider: Final = kwargs.get("custom_llm_provider") or standard_logging_payload.get("custom_llm_provider")
+        cost: Final = standard_logging_payload.get("response_cost")
+        if provider == LlmProviders.BYTEPLUS.value and not (kwargs.get("response_cost") if cost is None else cost):
+            # Older callbacks may omit the call ID. Keep zero polls off the settlement ID.
+            return f"{resolved_id}_video_poll"
     return resolved_id
 
 
@@ -736,7 +743,8 @@ def get_logging_payload(
                 emit_capability_invoked,
             )
 
-            asyncio.create_task(
+            # Check for an event loop before constructing the webhook coroutine.
+            asyncio.get_running_loop().create_task(
                 emit_capability_invoked(
                     app_id=app_id_val,
                     entity_type=entity_type,

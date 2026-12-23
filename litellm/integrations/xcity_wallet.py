@@ -3,7 +3,8 @@ Xcity wallet billing callback (XCT-322 / S3).
 
 Canonical system reference: xct-wallet `docs/kwh-credit-system.md`.
 
-Debits the xct-wallet KWH ledger on every successful model call. KWH is a
+Debits the authenticated owner's wallet. Proxy admin calls stay in gateway
+spend accounting and never target a personal wallet. KWH is a
 display layer over the wallet's integer `credit` unit (1 KWH = 100 credits =
 $0.10). The per-call charge carries a flat markup over upstream cost:
 
@@ -21,15 +22,22 @@ proxy config:
       callbacks: litellm.integrations.xcity_wallet.xcity_wallet_billing_instance
 """
 
+import math
 import os
-from typing import Any, Final
+import re
+from collections.abc import Mapping
+from typing import Final, TypeGuard, cast
+from uuid import NAMESPACE_URL, uuid5
+
+import httpx
 
 from litellm._logging import verbose_logger
+from litellm.constants import LITELLM_PROXY_ADMIN_NAME
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.litellm_core_utils.core_helpers import get_litellm_metadata_from_kwargs
 from litellm.llms.custom_httpx.http_handler import get_async_httpx_client
 from litellm.types.llms.custom_http import httpxSpecialProvider
-from litellm.utils import get_end_user_id_for_cost_tracking
+from litellm.types.videos.main import VideoObject
 
 # 1 USD = 1000 credits (wallet internal peg); KWH is credits/100.
 CREDITS_PER_USD = 1000
@@ -38,6 +46,19 @@ DEFAULT_MARKUP = 1.4
 # Wallet debit product must be one of the wallet's allowed enum values.
 _PRODUCT = "tokenhub"
 _METER = "model_call"
+_WALLET_USER: Final = re.compile(r"[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}", re.ASCII | re.IGNORECASE)
+
+
+def is_wallet_user(user: object) -> TypeGuard[str]:
+    return isinstance(user, str) and _WALLET_USER.fullmatch(user) is not None
+
+
+def record_internal_cost(cost: float) -> None:
+    verbose_logger.info("[xcity_wallet] internal_usage owner=proxy_admin cost_usd=%.10f", cost)
+
+
+def _fields(value: object) -> Mapping[str, object]:
+    return cast(Mapping[str, object], value) if isinstance(value, Mapping) else {}
 
 
 class XcityWalletBilling(CustomLogger):
@@ -60,50 +81,66 @@ class XcityWalletBilling(CustomLogger):
         if not self.enabled:
             verbose_logger.info("[xcity_wallet] disabled — WALLET_BASE_URL / WALLET_SERVICE_TOKEN unset")
 
-    def _resolve_user(self, kwargs: dict) -> str | None:
-        """The xct user to bill: end_user (claws / X-Fastclaw-End-User isolation)
-        falls back to the key owner's user_id. Both are the GoTrue user UUID."""
-        litellm_params = kwargs.get("litellm_params", {}) or {}
-        end_user_id = get_end_user_id_for_cost_tracking(litellm_params)
-        if end_user_id:
-            return end_user_id
-        metadata = get_litellm_metadata_from_kwargs(kwargs=kwargs) or {}
-        return metadata.get("user_api_key_user_id")
+    def debit_payload(self, user: str, request_id: str, cost: float) -> dict[str, object] | None:
+        if not is_wallet_user(user) or not request_id or not math.isfinite(cost):
+            return None
+        billed: Final = round(cost * CREDITS_PER_USD * self.markup)
+        if billed <= 0:
+            return None
+        return {
+            "user_id": user,
+            "request_id": request_id if len(request_id) <= 128 else f"tokenhub:{uuid5(NAMESPACE_URL, request_id)}",
+            "amount_credits": billed,
+            "product": _PRODUCT,
+            "meter": _METER,
+            "upstream_cost_usd": float(cost),
+        }
 
-    async def async_log_success_event(self, kwargs: dict, response_obj: Any, start_time: Any, end_time: Any) -> None:
+    async def send_debit(self, payload: dict[str, object]) -> int:
+        if self.async_http_handler is None:
+            raise RuntimeError("Wallet HTTP client is unavailable")
+        resp: Final = await self.async_http_handler.post(
+            f"{self.base_url}/v1/wallet/debit",
+            json=payload,
+            headers={"Authorization": f"Bearer {self.service_token}"},
+        )
+        return resp.status_code
+
+    async def async_log_success_event(
+        self, kwargs: dict[str, object], response_obj: object, start_time: object, end_time: object
+    ) -> None:
         if not self.enabled:
             return
+        # The persistent BytePlus ledger queues this debit atomically with the usage claim.
+        if isinstance(response_obj, VideoObject) and response_obj.wallet_debit_queued:
+            return
         try:
-            sl = kwargs.get("standard_logging_object") or {}
+            sl: Final = _fields(kwargs.get("standard_logging_object"))
 
-            response_cost = sl.get("response_cost")
-            if response_cost is None:
-                response_cost = kwargs.get("response_cost")
+            raw_cost: Final = sl.get("response_cost")
+            response_cost: Final = kwargs.get("response_cost") if raw_cost is None else raw_cost
             # Cache hits / zero-cost calls: nothing to bill.
-            if not response_cost or response_cost <= 0:
+            if not isinstance(response_cost, (int, float)) or not math.isfinite(response_cost) or response_cost <= 0:
                 return
 
-            xct_user = self._resolve_user(kwargs)
-            if not xct_user:
-                verbose_logger.warning("[xcity_wallet] no end_user/user_id on call — skipping debit")
+            # end_user can come from the client. Only a gateway-authenticated owner can select a wallet.
+            metadata: Final = _fields(get_litellm_metadata_from_kwargs(kwargs=kwargs))
+            xct_user: Final = metadata.get("user_api_key_user_id")
+            if xct_user == LITELLM_PROXY_ADMIN_NAME:
+                if not isinstance(response_obj, VideoObject) or response_obj.settled_usage is None:
+                    record_internal_cost(response_cost)
+                return
+            if not is_wallet_user(xct_user):
+                verbose_logger.error("[xcity_wallet] unassigned cost_usd=%.10f invalid wallet owner", response_cost)
                 return
 
             request_id = sl.get("id") or kwargs.get("litellm_call_id")
             if not request_id:
                 return
 
-            billed = round(response_cost * CREDITS_PER_USD * self.markup)
-            if billed <= 0:
+            payload: Final = self.debit_payload(xct_user, str(request_id), response_cost)
+            if payload is None:
                 return
-
-            payload: dict = {
-                "user_id": xct_user,
-                "request_id": str(request_id),
-                "amount_credits": billed,
-                "product": _PRODUCT,
-                "meter": _METER,
-                "upstream_cost_usd": float(response_cost),
-            }
             model = sl.get("model") or kwargs.get("model")
             if model:
                 payload["upstream_model"] = str(model)[:128]
@@ -112,26 +149,16 @@ class XcityWalletBilling(CustomLogger):
                 if isinstance(v, int) and v >= 0:
                     payload[k] = v
 
-            if self.async_http_handler is None:
-                return
-            resp: Final = await self.async_http_handler.post(
-                f"{self.base_url}/v1/wallet/debit",
-                json=payload,
-                headers={  # mutable-ok: HTTP handler requires a dict of request headers
-                    "Authorization": f"Bearer {self.service_token}"
-                },
-            )
+            status: Final = await self.send_debit(payload)
             # 402 = insufficient credits: expected under post-paid accounting
             # (LiteLLM's key budget is the real-time gate); log, don't raise.
-            if resp.status_code not in (200, 402):
-                verbose_logger.warning(
-                    "[xcity_wallet] debit %s for user=%s req=%s",
-                    resp.status_code,
-                    xct_user,
-                    request_id,
-                )
+            if status not in (200, 402):
+                verbose_logger.warning("[xcity_wallet] debit failed HTTP %s", status)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 402:
+                verbose_logger.warning("[xcity_wallet] debit failed HTTP %s", exc.response.status_code)
         except Exception as e:  # never break inference on a billing error
-            verbose_logger.warning("[xcity_wallet] debit failed: %s", e)
+            verbose_logger.warning("[xcity_wallet] debit failed: %s", type(e).__name__)
 
 
 xcity_wallet_billing_instance = XcityWalletBilling()

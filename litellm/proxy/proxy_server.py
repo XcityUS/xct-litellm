@@ -1403,8 +1403,11 @@ async def proxy_startup_event(app: FastAPI) -> AsyncGenerator[None, None]:
         except Exception as e:
             verbose_proxy_logger.warning("[xcity_wallet] failed to register billing callback: %s", e)
 
-    # End of startup event
-    yield
+    from litellm.proxy.video_endpoints.byteplus_billing import billing_worker
+
+    # Recover both unfinished generations and pending wallet debits after a restart.
+    async with billing_worker():
+        yield
 
     # Shutdown event - drain in-flight requests before tearing down dependencies
     # so SIGTERM (rolling update, scale-down, liveness kill) doesn't drop them.
@@ -2414,7 +2417,7 @@ proxy_batch_polling_interval = PROXY_BATCH_POLLING_INTERVAL
 proxy_batch_write_at = PROXY_BATCH_WRITE_AT
 proxy_config_reload_interval_seconds = PROXY_CONFIG_RELOAD_INTERVAL_SECONDS
 litellm_master_key_hash = None
-disable_spend_logs = False
+disable_spend_logs: bool = False
 jwt_handler: Final = JWTHandler()
 prompt_injection_detection_obj: _OPTIONAL_PromptInjectionDetection | None = None
 store_model_in_db: bool = False
@@ -9380,6 +9383,12 @@ def get_litellm_model_info(model: dict = {}):
     model_info: Final = model.get("model_info", {})
     model_to_lookup = model.get("litellm_params", {}).get("model", None)
     try:
+        # Ark endpoint IDs have no price entry. Advertise the same registered
+        # video alias that the persistent ledger uses for this deployment.
+        if isinstance(model_to_lookup, str) and model_to_lookup.startswith("byteplus/ep-"):
+            alias: Final = model.get("model_name")
+            if isinstance(alias, str) and alias.startswith(("dreamina-seedance-", "seedance-")):
+                return litellm.get_model_info(model=alias, custom_llm_provider="byteplus")
         if "azure" in model_to_lookup or model_info.get("base_model"):
             model_to_lookup = model_info.get("base_model", None)
         litellm_model_info: Final = litellm.get_model_info(model_to_lookup)
@@ -15191,6 +15200,7 @@ async def model_info_v1(
         description="Filter models by team ID. Returns models with direct_access=True or teamId in access_via_team_ids",
     ),
     healthy_only: bool | None = False,
+    xct_preflight: bool = False,
 ):
     """
     Provides more info about each model in /models, including config.yaml descriptions (except api key and api base)
@@ -15239,6 +15249,9 @@ async def model_info_v1(
     ```
     """
     global llm_model_list, general_settings, user_config_file_path, proxy_config, llm_router, user_model
+
+    if xct_preflight and user_api_key_dict.user_role != LitellmUserRoles.PROXY_ADMIN:
+        raise HTTPException(status_code=403, detail="Model publication requires a proxy administrator")
 
     # Unit tests call this handler directly; FastAPI normally resolves Query defaults.
     if not isinstance(include_team_models, bool):
@@ -15382,6 +15395,17 @@ async def model_info_v1(
     )
     visible_models: Final = [model for model in all_models if model.get("model_name") not in hidden_names]
 
+    if xct_preflight:
+        from litellm.proxy.management_endpoints.public_model_preflight import publication_preflight
+
+        return Response(
+            content=orjson.dumps(
+                {"data": visible_models, "xct_preflight": await publication_preflight(visible_models)},
+                default=jsonable_encoder,
+                option=orjson.OPT_NON_STR_KEYS,
+            ),
+            media_type="application/json",
+        )
     verbose_proxy_logger.debug("all_models: %s", visible_models)
     return _model_info_json_response(visible_models)
 

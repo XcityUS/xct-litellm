@@ -3678,6 +3678,27 @@ def test_get_spend_logs_id_prefers_the_response_id_for_batch_and_file_calls(call
     assert get_spend_logs_id(call_type, {"id": "batch_abc123"}, {"litellm_call_id": "call-id-1"}) == expected
 
 
+@pytest.mark.parametrize("call_type", ["avideo_status", "video_status"])
+def test_byteplus_zero_cost_polls_leave_the_task_id_for_settlement(call_type: str) -> None:
+    task_id: Final = "video_same_task"
+    response: Final = {"id": task_id}
+    polls: Final = tuple(
+        get_spend_logs_id(
+            call_type,
+            response,
+            {"litellm_call_id": f"poll-{index}", "response_cost": cost, "custom_llm_provider": "byteplus"},
+        )
+        for index, cost in enumerate((0, 0, 0.25, 0))
+    )
+    assert polls == tuple(f"{task_id}_status_poll-{index}" for index in range(4))
+    anonymous: Final = {"custom_llm_provider": "byteplus", "response_cost": 0}
+    assert get_spend_logs_id(call_type, response, anonymous) != task_id
+    settled: Final = {"custom_llm_provider": "byteplus", "response_cost": 0.25}
+    assert get_spend_logs_id(call_type, response, {"standard_logging_object": settled}) == task_id
+    assert get_spend_logs_id(call_type, response, {"custom_llm_provider": "openai", "response_cost": 0}) == task_id
+    assert get_spend_logs_id("avideo_generation", response, {"custom_llm_provider": "byteplus"}) == task_id
+
+
 def test_get_logging_payload_gives_redacted_batch_and_file_rows_distinct_request_ids():
     """End to end at the payload level: a batch retrieve and a file create whose bodies
     were both flattened to the same redaction placeholder must still produce two

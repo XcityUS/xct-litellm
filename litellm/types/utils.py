@@ -315,6 +315,15 @@ class ModelInfoBase(ProviderSpecificModelInfo, total=False):
     output_cost_per_image: float | None
     output_cost_per_image_token: float | None
     output_cost_per_video_token: float | None  # for gemini omni models with video output
+    output_cost_per_video_token_with_video: float | None
+    output_cost_per_video_token_480p: float | None
+    output_cost_per_video_token_480p_with_video: float | None
+    output_cost_per_video_token_720p: float | None
+    output_cost_per_video_token_720p_with_video: float | None
+    output_cost_per_video_token_1080p: float | None
+    output_cost_per_video_token_1080p_with_video: float | None
+    output_cost_per_video_token_4k: float | None
+    output_cost_per_video_token_4k_with_video: float | None
     output_vector_size: int | None
     output_cost_per_reasoning_token: float | None
     output_cost_per_reasoning_token_flex: float | None
@@ -3641,6 +3650,16 @@ class CustomPricingLiteLLMParams(MirroredPricingParams):
     output_cost_per_image: float | None = None
     output_cost_per_image_token: float | None = None
     output_cost_per_video_token: float | None = None
+    price_provisional: bool | None = None
+    output_cost_per_video_token_with_video: float | None = None
+    output_cost_per_video_token_480p: float | None = None
+    output_cost_per_video_token_480p_with_video: float | None = None
+    output_cost_per_video_token_720p: float | None = None
+    output_cost_per_video_token_720p_with_video: float | None = None
+    output_cost_per_video_token_1080p: float | None = None
+    output_cost_per_video_token_1080p_with_video: float | None = None
+    output_cost_per_video_token_4k: float | None = None
+    output_cost_per_video_token_4k_with_video: float | None = None
     output_cost_per_reasoning_token: float | None = None
     output_cost_per_reasoning_token_flex: float | None = None
     output_cost_per_reasoning_token_priority: float | None = None

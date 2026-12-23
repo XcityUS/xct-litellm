@@ -208,6 +208,14 @@ model_list:
     model_info:
       access_groups: ["free", "pro", "team"]
 
+  - model_name: dreamina-seedance-2-0-mini-260615
+    litellm_params:
+      model: byteplus/dreamina-seedance-2-0-mini-260615
+      api_key: os.environ/BYTEPLUS_API_KEY
+    model_info:
+      mode: video_generation
+      access_groups: ["free", "pro", "team", "xcity-public"]
+
   - model_name: dreamina-seedance-2-5-260628
     litellm_params:
       model: byteplus/dreamina-seedance-2-5-260628

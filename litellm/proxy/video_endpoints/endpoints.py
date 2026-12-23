@@ -1,5 +1,6 @@
 #### Video Endpoints #####
 
+from collections.abc import AsyncIterator
 from typing import Final
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
@@ -30,15 +31,27 @@ from litellm.types.videos.utils import (
 router: Final = APIRouter()
 
 
+async def _video_billing_scope(user: UserAPIKeyAuth = Depends(user_api_key_auth)) -> AsyncIterator[None]:
+    from litellm.integrations.xcity_wallet import xcity_wallet_billing_instance
+    from litellm.proxy.video_endpoints.byteplus_billing import BytePlusLedger, billing_scope, writer_db
+
+    # end_user_id can be set by request metadata. Only the authenticated key owns the wallet.
+    ledger: Final = BytePlusLedger(
+        writer_db(), xcity_wallet_billing_instance, user.user_id, key_hash=user.token or user.api_key
+    )
+    async with billing_scope(ledger):
+        yield
+
+
 @router.post(
     "/v1/videos",
-    dependencies=[Depends(user_api_key_auth)],
+    dependencies=[Depends(user_api_key_auth), Depends(_video_billing_scope)],
     response_class=ORJSONResponse,
     tags=["videos"],
 )
 @router.post(
     "/videos",
-    dependencies=[Depends(user_api_key_auth)],
+    dependencies=[Depends(user_api_key_auth), Depends(_video_billing_scope)],
     response_class=ORJSONResponse,
     tags=["videos"],
 )
@@ -203,13 +216,13 @@ async def video_list(
 
 @router.get(
     "/v1/videos/{video_id}",
-    dependencies=[Depends(user_api_key_auth)],
+    dependencies=[Depends(user_api_key_auth), Depends(_video_billing_scope)],
     response_class=ORJSONResponse,
     tags=["videos"],
 )
 @router.get(
     "/videos/{video_id}",
-    dependencies=[Depends(user_api_key_auth)],
+    dependencies=[Depends(user_api_key_auth), Depends(_video_billing_scope)],
     response_class=ORJSONResponse,
     tags=["videos"],
 )
@@ -301,13 +314,13 @@ async def video_status(
 
 @router.get(
     "/v1/videos/{video_id}/content",
-    dependencies=[Depends(user_api_key_auth)],
+    dependencies=[Depends(user_api_key_auth), Depends(_video_billing_scope)],
     response_class=Response,
     tags=["videos"],
 )
 @router.get(
     "/videos/{video_id}/content",
-    dependencies=[Depends(user_api_key_auth)],
+    dependencies=[Depends(user_api_key_auth), Depends(_video_billing_scope)],
     response_class=Response,
     tags=["videos"],
 )
