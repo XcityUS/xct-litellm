@@ -69276,18 +69276,19 @@
         "cache_read_input_token_cost": 1.45e-07
     },
     "byteplus/deepseek-v4-pro-ga-260813": {
-        "input_cost_per_token": 8.7e-07,
+        "input_cost_per_token": 1.32e-06,
         "litellm_provider": "byteplus",
         "max_input_tokens": 1048576,
         "max_output_tokens": 393216,
         "max_tokens": 393216,
         "mode": "chat",
-        "output_cost_per_token": 1.74e-06,
-        "source": "https://docs.byteplus.com/en/docs/ModelArk/1544106",
+        "output_cost_per_token": 3.96e-06,
+        "source": "https://docs.byteplus.com/en/docs/ModelArk/model-pricing",
         "supports_function_calling": true,
         "supports_reasoning": true,
         "supports_tool_choice": true,
-        "cache_read_input_token_cost": 1.45e-07
+        "cache_read_input_token_cost": 4.4e-08,
+        "notes": "BytePlus standard list for deepseek-v4-pro-ga-260813, verified 2026-12-22."
     },
     "byteplus/dreamina-seedance-2-0-260128": {
         "mode": "video_generation",
@@ -69335,6 +69336,24 @@
         "output_cost_per_second": 0.0756,
         "notes": "BytePlus ModelArk online USD per 1M tokens: 3.50 without video, 2.10 with video. Seconds are a 16:9 fallback."
     },
+    "byteplus/dreamina-seedance-2-6-261215": {
+        "mode": "video_generation",
+        "litellm_provider": "byteplus",
+        "output_cost_per_video_token_720p": 1.17e-05,
+        "output_cost_per_video_token_720p_with_video": 7e-06,
+        "output_cost_per_second_720p": 0.25272,
+        "output_cost_per_video_token_1080p": 1.28e-05,
+        "output_cost_per_video_token_1080p_with_video": 7.7e-06,
+        "output_cost_per_second_1080p": 0.62208,
+        "output_cost_per_video_token_4k": 5.2e-06,
+        "output_cost_per_video_token_4k_with_video": 3.2e-06,
+        "output_cost_per_second_4k": 1.01088,
+        "output_cost_per_video_token": 1.17e-05,
+        "output_cost_per_video_token_with_video": 7e-06,
+        "output_cost_per_second": 0.25272,
+        "source": "https://docs.byteplus.com/en/docs/ModelArk/model-pricing",
+        "notes": "BytePlus ModelArk online list, USD per 1M tokens, verified 2026-12-22. 480p is unsupported. Seconds are a 16:9 24fps fallback."
+    },
     "byteplus/dreamina-seedance-2-5-260628": {
         "mode": "video_generation",
         "litellm_provider": "byteplus",
@@ -69350,6 +69369,53 @@
         "output_cost_per_video_token": 1.07e-05,
         "output_cost_per_second": 0.23112,
         "notes": "BytePlus list price, no Xcity markup (the wallet applies KWH_MARKUP). No 4K tier; the 1080p 28% promo (ends 2026-09-17) is deliberately not applied."
+    },
+    "seed-1-8-251228": {
+        "input_cost_per_token": 1.25e-07,
+        "litellm_provider": "byteplus",
+        "max_input_tokens": 262144,
+        "max_output_tokens": 65536,
+        "max_tokens": 65536,
+        "mode": "chat",
+        "output_cost_per_token": 1e-06,
+        "cache_read_input_token_cost": 5.0000000000000004e-08,
+        "source": "https://docs.byteplus.com/en/docs/ModelArk/1544106",
+        "supports_function_calling": true,
+        "supports_reasoning": true,
+        "supports_tool_choice": true,
+        "supports_vision": true,
+        "notes": "Unprefixed lookup for the live seed-1-8-251228 deployment. Same rates as byteplus/seed-1-8-251228."
+    },
+    "seed-2-0-code-preview-260328": {
+        "input_cost_per_token": 2.5e-07,
+        "litellm_provider": "byteplus",
+        "max_input_tokens": 262144,
+        "max_output_tokens": 131072,
+        "max_tokens": 131072,
+        "mode": "chat",
+        "output_cost_per_token": 1.5e-06,
+        "cache_read_input_token_cost": 1.0000000000000001e-07,
+        "source": "https://docs.byteplus.com/en/docs/ModelArk/1544106",
+        "supports_function_calling": true,
+        "supports_reasoning": true,
+        "supports_tool_choice": true,
+        "supports_vision": true,
+        "notes": "Unprefixed lookup for the live seed-2-0-code-preview-260328 deployment. Same rates as byteplus/seed-2-0-code-preview-260328."
+    },
+    "deepseek-v4-pro-ga-260813": {
+        "input_cost_per_token": 1.32e-06,
+        "litellm_provider": "byteplus",
+        "max_input_tokens": 1048576,
+        "max_output_tokens": 393216,
+        "max_tokens": 393216,
+        "mode": "chat",
+        "output_cost_per_token": 3.96e-06,
+        "source": "https://docs.byteplus.com/en/docs/ModelArk/model-pricing",
+        "supports_function_calling": true,
+        "supports_reasoning": true,
+        "supports_tool_choice": true,
+        "cache_read_input_token_cost": 4.4e-08,
+        "notes": "Unprefixed lookup for the live Deepseek-v4-Pro-GA deployment. BytePlus standard list verified 2026-12-22."
     },
     "byteplus/glm-4-7-251222": {
         "input_cost_per_token": 3e-07,

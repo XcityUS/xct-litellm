@@ -40,10 +40,22 @@ def test_studio_routes_have_positive_packaged_prices() -> None:
     assert magi == packaged["byteplus/magi-2"]
     assert magi["mode"] == "video_generation"
     assert magi["output_cost_per_second"] > 0
+    seedance_26: Final = source["byteplus/dreamina-seedance-2-6-261215"]
+    assert seedance_26 == packaged["byteplus/dreamina-seedance-2-6-261215"]
+    assert seedance_26["mode"] == "video_generation"
+    assert seedance_26["output_cost_per_video_token"] > 0
+    assert seedance_26["output_cost_per_second"] > 0
+    for resolution in ("720p", "1080p", "4k"):
+        assert seedance_26[f"output_cost_per_video_token_{resolution}"] > 0
+        assert seedance_26[f"output_cost_per_video_token_{resolution}_with_video"] > 0
     for key in (
         "byteplus/seed-1-8-251228",
+        "seed-1-8-251228",
         "byteplus/seed-2-0-code-preview-260328",
+        "seed-2-0-code-preview-260328",
         "byteplus/Deepseek-v4-Pro-GA",
+        "byteplus/deepseek-v4-pro-ga-260813",
+        "deepseek-v4-pro-ga-260813",
         "byteplus/deepseek-v4-1-flash-261017",
     ):
         entry: Final = source[key]
@@ -51,6 +63,10 @@ def test_studio_routes_have_positive_packaged_prices() -> None:
         assert entry["mode"] == "chat"
         assert entry["input_cost_per_token"] > 0
         assert entry["output_cost_per_token"] > 0
+    ga: Final = source["byteplus/deepseek-v4-pro-ga-260813"]
+    assert ga["input_cost_per_token"] == source["byteplus/Deepseek-v4-Pro-GA"]["input_cost_per_token"]
+    assert ga["output_cost_per_token"] == source["byteplus/Deepseek-v4-Pro-GA"]["output_cost_per_token"]
+    assert source["deepseek-v4-pro-ga-260813"]["input_cost_per_token"] == ga["input_cost_per_token"]
 
 
 def test_mini_deployment_and_packaged_prices() -> None:
