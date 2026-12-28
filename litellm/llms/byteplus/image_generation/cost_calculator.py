@@ -50,9 +50,11 @@ def _returned_size(image: object) -> str | None:
             return None
 
 
-def _seedream_55_cost(image_response: ImageResponse, optional_params: Mapping[str, object] | None) -> float:
+def _seedream_55_cost(
+    image_response: ImageResponse, optional_params: Mapping[str, object] | None, size: str | None
+) -> float:
     requested_size: Final = optional_params.get("size") if optional_params else None
-    requested_pixels: Final = _pixels(requested_size) or _SEEDREAM_55_PRESET_PIXELS["2K"]
+    requested_pixels: Final = _pixels(size) or _pixels(requested_size) or _SEEDREAM_55_PRESET_PIXELS["2K"]
     outputs: Final = tuple(_pixels(_returned_size(image)) or requested_pixels for image in image_response.data or ())
     if not outputs:
         return 0.0
@@ -66,6 +68,7 @@ def cost_calculator(
     image_response: Any,
     output_rate: float | None = None,
     optional_params: Mapping[str, object] | None = None,
+    size: str | None = None,
 ) -> float:
     """
     BytePlus (seedream) image generation cost calculator.
@@ -77,7 +80,7 @@ def cost_calculator(
     if not isinstance(image_response, ImageResponse):
         raise ValueError(f"image_response must be of type ImageResponse got type={type(image_response)}")
     if output_rate is None and model.removeprefix("byteplus/") == SEEDREAM_55_MODEL:
-        return _seedream_55_cost(image_response, optional_params)
+        return _seedream_55_cost(image_response, optional_params, size)
 
     rate: Final = (
         output_rate

@@ -313,6 +313,13 @@ class TestSeedream55Pricing:
             SEEDREAM_55_OUTPUT_TIERS_USD[tier][1]
         )
 
+    def test_an_explicit_size_prices_an_output_that_returned_none(self) -> None:
+        response: Final = _seedream_55([{"b64_json": "aW1n"}])
+        cost: Final = litellm.completion_cost(
+            completion_response=response, model=_SEEDREAM_55, call_type="image_generation", size="2880x2880"
+        )
+        assert cost == pytest.approx(SEEDREAM_55_OUTPUT_TIERS_USD[2][1])
+
     def test_the_cost_map_lists_the_same_input_price_and_2k_output_price_as_the_tiers(self) -> None:
         info: Final = litellm.get_model_info(_SEEDREAM_55)
         assert info["input_cost_per_image"] == SEEDREAM_55_INPUT_IMAGE_USD
