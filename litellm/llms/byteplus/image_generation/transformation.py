@@ -65,6 +65,14 @@ def reference_image_error(image: object) -> str | None:
     return None if invalid is None else f"`image[{invalid}]` must be {_REFERENCE_IMAGE_FORMATS}"
 
 
+def _returned_size_fields(image: object) -> dict[str, object] | None:  # mutable-ok: ImageObject field is a dict
+    match image:
+        case {"size": str() as size}:
+            return {"size": size}  # mutable-ok: ImageObject.provider_specific_fields is a plain dict field
+        case _:
+            return None
+
+
 class BytePlusImageGenerationConfig(BaseImageGenerationConfig):
     """
     BytePlus image generation (seedream models).
@@ -194,6 +202,7 @@ class BytePlusImageGenerationConfig(BaseImageGenerationConfig):
                     url=image.get("url"),
                     b64_json=image.get("b64_json"),
                     revised_prompt=image.get("revised_prompt"),
+                    provider_specific_fields=_returned_size_fields(image),  # pyright: ignore[reportAny]  # Ark JSON is untyped; the helper narrows it by pattern
                 )
             )
 
