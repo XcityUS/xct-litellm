@@ -17,6 +17,10 @@ workspace_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../
 sys.path.insert(0, workspace_path)
 
 import litellm
+from litellm.llms.byteplus.image_generation.cost_calculator import (
+    SEEDREAM_55_INPUT_IMAGE_USD,
+    SEEDREAM_55_OUTPUT_TIERS_USD,
+)
 from litellm.llms.custom_httpx.http_handler import HTTPHandler
 from litellm.types.utils import ImageResponse, LlmProviders
 from litellm.utils import ProviderConfigManager
@@ -258,6 +262,65 @@ class TestBytePlusImageSize:
         sent: Final[list[dict[str, object]]] = []
         _generate(sent)
         assert sent[0]["size"] == "2048x2048"
+
+
+_SEEDREAM_55: Final = "byteplus/dola-seedream-5-5-261028"
+
+
+def _seedream_55(returned: list[dict[str, object]], **params: object) -> ImageResponse:
+    return litellm.image_generation(
+        model=_SEEDREAM_55,
+        prompt="make the jacket red",
+        api_key="test-key",
+        client=HTTPHandler(
+            client=httpx.Client(
+                transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"created": 1, "data": returned}))
+            )
+        ),
+        **params,
+    )
+
+
+def _seedream_55_cost(returned: list[dict[str, object]], **params: object) -> float:
+    return _seedream_55(returned, **params)._hidden_params["response_cost"]
+
+
+@pytest.mark.usefixtures("local_model_cost_map")
+class TestSeedream55Pricing:
+    @pytest.mark.parametrize(
+        ("size", "tier"),
+        [("1536x1536", 0), ("1613x1613", 1), ("2048x2048", 1), ("2150x2150", 1), ("2160x2160", 2), ("2880x2880", 2)],
+    )
+    def test_each_output_image_is_priced_by_the_pixel_tier_it_falls_in(self, size: str, tier: int) -> None:
+        cost: Final = _seedream_55_cost([{"b64_json": "aW1n", "size": size}])
+        assert cost == pytest.approx(SEEDREAM_55_OUTPUT_TIERS_USD[tier][1])
+
+    def test_input_images_are_billed_once_per_request_on_top_of_every_output(self) -> None:
+        outputs: Final = [{"b64_json": "aW1n", "size": "2048x2048"}, {"b64_json": "aW1n", "size": "2880x2880"}]
+        output_cost: Final = SEEDREAM_55_OUTPUT_TIERS_USD[1][1] + SEEDREAM_55_OUTPUT_TIERS_USD[2][1]
+        assert _seedream_55_cost(outputs) == pytest.approx(output_cost)
+        assert _seedream_55_cost(outputs, image=_BASE64_IMAGE) == pytest.approx(
+            output_cost + SEEDREAM_55_INPUT_IMAGE_USD
+        )
+        assert _seedream_55_cost(outputs, image=[_URL_IMAGE, _BASE64_IMAGE]) == pytest.approx(
+            output_cost + 2 * SEEDREAM_55_INPUT_IMAGE_USD
+        )
+
+    @pytest.mark.parametrize(("size", "tier"), [("1536x1536", 0), ("2880x2880", 2), (None, 1)])
+    def test_output_without_a_returned_size_is_priced_at_the_requested_size(self, size: str | None, tier: int) -> None:
+        params: Final = {"size": size} if size else {}
+        assert _seedream_55_cost([{"b64_json": "aW1n"}], **params) == pytest.approx(
+            SEEDREAM_55_OUTPUT_TIERS_USD[tier][1]
+        )
+
+    def test_the_cost_map_lists_the_same_input_price_and_2k_output_price_as_the_tiers(self) -> None:
+        info: Final = litellm.get_model_info(_SEEDREAM_55)
+        assert info["input_cost_per_image"] == SEEDREAM_55_INPUT_IMAGE_USD
+        assert info["output_cost_per_image"] == SEEDREAM_55_OUTPUT_TIERS_USD[1][1]
+
+    def test_returned_size_is_kept_on_each_image(self) -> None:
+        response: Final = _seedream_55([{"url": "https://cdn.test/a.png", "size": "2304x1728"}])
+        assert response.data[0].provider_specific_fields == {"size": "2304x1728"}
 
 
 # ----------------------------- video -----------------------------
