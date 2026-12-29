@@ -13,6 +13,7 @@ from typing import (
     Final,
     Literal,
     NamedTuple,
+    NoReturn,
     Protocol,
     TypeAlias,
     TypeVar,
@@ -147,6 +148,7 @@ ProxyRouteType: TypeAlias = Literal[
     "avector_store_file_update",
     "avector_store_file_delete",
     "aocr",
+    "aaudio_generation",
     "asearch",
     "avideo_generation",
     "avideo_list",
@@ -1877,6 +1879,7 @@ class ProxyBaseLLMRequestProcessing:
             "avector_store_file_update",
             "avector_store_file_delete",
             "aocr",
+            "aaudio_generation",
             "asearch",
             "avideo_generation",
             "avideo_list",
@@ -3515,6 +3518,21 @@ class ProxyBaseLLMRequestProcessing:
     def _apply_router_cooldown_retry_after(self, headers: dict, e: Exception) -> None:
         if isinstance(e, RouterRateLimitError) and e.cooldown_time > 0:
             headers["retry-after"] = str(math.ceil(e.cooldown_time))
+
+    async def handle_llm_api_exception(
+        self,
+        e: Exception,
+        user_api_key_dict: UserAPIKeyAuth,
+        proxy_logging_obj: ProxyLogging,
+        version: str | None = None,
+    ) -> NoReturn:
+        await self._handle_llm_api_exception(
+            e=e,
+            user_api_key_dict=user_api_key_dict,
+            proxy_logging_obj=proxy_logging_obj,
+            version=version,
+        )
+        raise RuntimeError("LLM API exception handler returned without raising")
 
     async def _handle_llm_api_exception(
         self,

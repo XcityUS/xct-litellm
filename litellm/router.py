@@ -2005,6 +2005,11 @@ class Router:
         self.asearch = self.factory_function(asearch, call_type="asearch")
         self.search = self.factory_function(search, call_type="search")
 
+    def _initialize_audio_generation_endpoints(self) -> None:
+        from litellm.llms.byteplus.audio_generation import aaudio_generation
+
+        self.aaudio_generation = self.factory_function(aaudio_generation, call_type="aaudio_generation")
+
     def _initialize_video_endpoints(self):
         """Initialize video endpoints."""
         from litellm.videos import (
@@ -2135,6 +2140,7 @@ class Router:
         self._initialize_vector_store_file_endpoints()
         self._initialize_google_genai_endpoints()
         self._initialize_ocr_search_endpoints()
+        self._initialize_audio_generation_endpoints()
         # Override vector store methods with router-aware implementations
         self._override_vector_store_methods_for_router()
         self._initialize_video_endpoints()
@@ -6740,6 +6746,7 @@ class Router:
             "vector_store_file_delete",
             "aocr",
             "ocr",
+            "aaudio_generation",
             "asearch",
             "search",
             "aadapter_generate_content",
@@ -6982,6 +6989,7 @@ class Router:
                 "agenerate_content_stream",
                 "aocr",
                 "ocr",
+                "aaudio_generation",
                 "avideo_generation",
                 "avideo_list",
                 "avideo_status",

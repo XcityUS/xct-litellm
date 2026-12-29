@@ -933,6 +933,7 @@ def test_initialize_specialized_endpoints():
         "generate_content_stream",
         "aocr",
         "ocr",
+        "aaudio_generation",
         "asearch",
         "search",
         "avideo_generation",

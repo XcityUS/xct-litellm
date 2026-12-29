@@ -561,6 +561,11 @@ class CallTypes(str, Enum):
     aocr = "aocr"
 
     #########################################################
+    # Audio Generation Call Types
+    #########################################################
+    aaudio_generation = "aaudio_generation"
+
+    #########################################################
     # MCP Call Types
     #########################################################
     call_mcp_tool = "call_mcp_tool"
@@ -617,6 +622,7 @@ CallTypesLiteral = Literal[
     "agenerate_content_stream",
     "ocr",
     "aocr",
+    "aaudio_generation",
     "vector_store_create",
     "avector_store_create",
     "vector_store_search",
@@ -1004,6 +1010,8 @@ API_ROUTE_TO_CALL_TYPES: Final[Mapping[str, Sequence[CallTypes]]] = {
     # OCR
     "/ocr": [CallTypes.aocr, CallTypes.ocr],
     "/v1/ocr": [CallTypes.aocr, CallTypes.ocr],
+    "/audio/generations": (CallTypes.aaudio_generation,),
+    "/v1/audio/generations": (CallTypes.aaudio_generation,),
 }
 
 

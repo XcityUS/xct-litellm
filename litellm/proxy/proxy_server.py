@@ -341,6 +341,7 @@ from litellm.proxy.auth.user_api_key_auth import (
     user_api_key_auth,
     user_api_key_auth_websocket,
 )
+from litellm.proxy.audio_generation_endpoints.endpoints import router as audio_generation_router
 from litellm.proxy.batches_endpoints.endpoints import router as batches_router
 
 ## Import All Misc routes here ##
@@ -18949,6 +18950,7 @@ app.include_router(public_endpoints_router)
 app.include_router(public_v1_router)
 app.include_router(rerank_router)
 app.include_router(ocr_router)
+app.include_router(audio_generation_router)
 app.include_router(rag_router)
 app.include_router(video_router)
 app.include_router(container_router)

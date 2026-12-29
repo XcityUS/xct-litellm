@@ -75,7 +75,7 @@ def test_maps_openai_opus_format_to_byteplus_ogg_opus() -> None:
     assert request["dict_body"]["audio_config"] == {"sample_rate": 48000}
 
 
-def test_downloads_audio_and_sets_cost_from_final_duration() -> None:
+def test_downloads_audio_and_sets_cost_from_billable_duration() -> None:
     audio_url: Final = "https://example.bytepluscdn.com/audio.mp3"
     audio_response: Final = httpx.Response(
         200,
@@ -102,11 +102,11 @@ def test_downloads_audio_and_sets_cost_from_final_duration() -> None:
 
     assert response.response.content == b"audio-bytes"
     assert download_client.requested_url == audio_url
-    assert response._hidden_params["response_cost"] == pytest.approx(0.009825)
+    assert response._hidden_params["response_cost"] == pytest.approx(0.0104)
 
 
 @pytest.mark.parametrize(
-    ("request_body", "expected_mode", "expected_cost"),
+    ("request_body", "expected_mode", "price_per_minute"),
     [
         (
             {"model": SEED_AUDIO_15_MODEL, "content": [{"type": "text", "text": "hello"}]},
@@ -155,17 +155,17 @@ def test_downloads_audio_and_sets_cost_from_final_duration() -> None:
 def test_prices_each_seed_audio_mode(
     request_body: dict[str, object],
     expected_mode: str,
-    expected_cost: float,
+    price_per_minute: float,
 ) -> None:
     response_body: Final = {"usage": {"duration_ms": 61_000, "final_duration_ms": 60_000}}
 
     assert seed_audio_billing_mode(request_body) == expected_mode
-    assert seed_audio_response_cost(request_body, response_body) == pytest.approx(expected_cost)
+    assert seed_audio_response_cost(request_body, response_body) == pytest.approx(61_000 * price_per_minute / 60_000)
 
 
-def test_falls_back_to_duration_ms() -> None:
+def test_bills_duration_ms_when_final_duration_differs() -> None:
     request_body: Final = {"model": SEED_AUDIO_15_MODEL, "content": [{"type": "text"}]}
-    response_body: Final = {"usage": {"duration_ms": 30_000}}
+    response_body: Final = {"usage": {"duration_ms": 30_000, "final_duration_ms": 15_000}}
 
     assert seed_audio_response_cost(request_body, response_body) == pytest.approx(0.075)
 
@@ -209,4 +209,4 @@ async def test_aspeech_routes_explicit_byteplus_provider(
     assert generation_route.called
     assert audio_route.called
     assert response.response.content == b"generated-audio"
-    assert response._hidden_params["response_cost"] == pytest.approx(0.009825)
+    assert response._hidden_params["response_cost"] == pytest.approx(0.0104)

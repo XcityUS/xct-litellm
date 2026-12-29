@@ -33,5 +33,5 @@ def test_set_cost_per_request_prices_byteplus_seed_audio_usage() -> None:
         kwargs={},
     )
 
-    assert result_kwargs["response_cost"] == pytest.approx(0.009825)
-    assert logging_obj.model_call_details["response_cost"] == pytest.approx(0.009825)
+    assert result_kwargs["response_cost"] == pytest.approx(0.0104)
+    assert logging_obj.model_call_details["response_cost"] == pytest.approx(0.0104)
