@@ -56,17 +56,12 @@ def _duration_ms(response_body: Mapping[str, object]) -> float | None:
     if usage is None:
         return None
 
-    final_duration: Final = usage.get("final_duration_ms")
-    if not isinstance(final_duration, bool) and isinstance(final_duration, (int, float)):
-        duration: Final = float(final_duration)
-        if isfinite(duration) and duration >= 0:
-            return duration
-
     raw_duration: Final = usage.get("duration_ms")
-    if not isinstance(raw_duration, bool) and isinstance(raw_duration, (int, float)):
-        duration_fallback: Final = float(raw_duration)
-        if isfinite(duration_fallback) and duration_fallback >= 0:
-            return duration_fallback
+    if isinstance(raw_duration, bool) or not isinstance(raw_duration, (int, float)):
+        return None
+    duration: Final = float(raw_duration)
+    if isfinite(duration) and duration >= 0:
+        return duration
     return None
 
 

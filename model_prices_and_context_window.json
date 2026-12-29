@@ -69185,13 +69185,18 @@
         "output_cost_per_second": 0.0025,
         "source": "https://docs.byteplus.com/en/docs/modelark/seed-audio-1-5",
         "supported_endpoints": [
-            "/v1/audio/speech"
+            "/v1/audio/speech",
+            "/v1/audio/generations"
         ],
         "supported_modalities": [
-            "text"
+            "text",
+            "audio",
+            "image",
+            "video"
         ],
         "supported_output_modalities": [
-            "audio"
+            "audio",
+            "video"
         ]
     },
     "byteplus/magi-2": {

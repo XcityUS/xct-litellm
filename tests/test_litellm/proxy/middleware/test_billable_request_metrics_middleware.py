@@ -100,6 +100,8 @@ def test_is_pure_asgi_not_base_http_middleware():
         ("/v1/videos", (BillableCategory.LLM, "/videos")),
         ("/v1/videos/video_123/remix", (BillableCategory.LLM, "/remix")),
         ("/v1/ocr", (BillableCategory.LLM, "/ocr")),
+        ("/v1/audio/generations", (BillableCategory.LLM, "/audio/generations")),
+        ("/audio/generations", (BillableCategory.LLM, "/audio/generations")),
         ("/v1beta/models/gemini-2.5-pro:generateContent", (BillableCategory.LLM, ":generateContent")),
         ("/v1beta/models/gemini-2.5-pro:streamGenerateContent", (BillableCategory.LLM, ":streamGenerateContent")),
         # SpendLogs-producing routes surfaced by the route-inventory audit

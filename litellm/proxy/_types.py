@@ -357,6 +357,8 @@ class LiteLLMRoutes(enum.Enum):
         # audio Speech
         "/audio/speech",
         "/v1/audio/speech",
+        "/audio/generations",
+        "/v1/audio/generations",
         # moderations
         "/moderations",
         "/v1/moderations",

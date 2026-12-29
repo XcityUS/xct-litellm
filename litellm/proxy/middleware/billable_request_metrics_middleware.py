@@ -75,6 +75,7 @@ _LLM_ROUTE_SUFFIXES: Final[tuple[str, ...]] = (
     "/audio/transcriptions",
     "/audio/translations",
     "/audio/speech",
+    "/audio/generations",
     "/videos",  # create; GET list is excluded by the POST gate
     "/remix",  # /v1/videos/{id}/remix
     "/ocr",

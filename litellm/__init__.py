@@ -2257,6 +2257,11 @@ def __getattr__(name: str) -> Any:
         handler_func: Final = registry[name]
         return handler_func(name)
 
+    if name == "aaudio_generation":
+        from .llms.byteplus.audio_generation.main import aaudio_generation as _aaudio_generation
+
+        return _aaudio_generation
+
     # Lazy load encoding from main.py to avoid heavy tiktoken import
     if name == "encoding":
         from ._lazy_imports import get_litellm_globals
