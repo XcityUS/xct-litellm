@@ -8457,6 +8457,8 @@ def test_route_skips_budget_checks_marks_only_spend_free_routes() -> None:
     assert route_skips_budget_checks(route="/v1/provider-assets/status") is True
     assert route_skips_budget_checks(route="/v1/provider-assets/groups/group-123") is True
     assert route_skips_budget_checks(route="/v1/provider-assets/asset-123") is True
+    assert route_skips_budget_checks(route="/v1/audio/generations/audiogen_1") is True
+    assert route_skips_budget_checks(route="/v1/audio/generations") is False
     assert route_skips_budget_checks(route="/health") is False
     assert route_skips_budget_checks(route="/v1/chat/completions") is False
 

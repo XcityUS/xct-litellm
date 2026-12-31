@@ -856,7 +856,12 @@ BUDGET_ENFORCED_SIDE_EFFECT_ROUTES: Final = frozenset(
 )
 
 
+AUDIO_JOB_STATUS_ROUTES: Final = ("/audio/generations/{job_id}", "/v1/audio/generations/{job_id}")
+
+
 def route_skips_budget_checks(route: str) -> bool:
+    if RouteChecks.check_route_access(route=route, allowed_routes=AUDIO_JOB_STATUS_ROUTES):
+        return True
     provider_asset_route: Final = RouteChecks.check_route_access(
         route=route,
         allowed_routes=LiteLLMRoutes.provider_asset_routes.value,
