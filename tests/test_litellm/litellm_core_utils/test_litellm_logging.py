@@ -5031,6 +5031,65 @@ def test_interactions_get_poll_is_not_billed(call_type):
     assert logging_obj.model_call_details.get("standard_logging_object") is None
 
 
+def test_seed_audio_generation_success_records_duration_cost():
+    import datetime as dt
+
+    from litellm.llms.byteplus.audio_generation.types import (
+        SeedAudioContent,
+        SeedAudioGenerationResponse,
+        SeedAudioTrack,
+        SeedAudioUsage,
+    )
+    from litellm.llms.byteplus.audio_speech.pricing import SEED_AUDIO_15_MODEL, seed_audio_response_cost
+
+    duration_ms = 10_000
+    request_body = {
+        "model": SEED_AUDIO_15_MODEL,
+        "content": [{"type": "text", "text": "A short tone."}],
+    }
+    expected_cost = seed_audio_response_cost(request_body, {"usage": {"duration_ms": duration_ms}})
+    assert expected_cost is not None
+    assert expected_cost > 0
+
+    response = SeedAudioGenerationResponse(
+        id="audio-1",
+        model=SEED_AUDIO_15_MODEL,
+        content=SeedAudioContent(audios=(SeedAudioTrack(url="https://example.com/a.mp3"),)),
+        usage=SeedAudioUsage(duration_ms=duration_ms),
+    )
+    response.set_response_cost(expected_cost)
+
+    logging_obj = LitellmLogging(
+        model=SEED_AUDIO_15_MODEL,
+        messages="default-message-value",
+        stream=False,
+        call_type="aaudio_generation",
+        start_time=dt.datetime.now(),
+        litellm_call_id="seed-audio-success",
+        function_id="seed-audio-success",
+    )
+    logging_obj.update_environment_variables(
+        litellm_params={},
+        optional_params={},
+        model=SEED_AUDIO_15_MODEL,
+        custom_llm_provider="byteplus",
+        input="default-message-value",
+    )
+
+    logging_obj._success_handler_helper_fn(
+        result=response,
+        start_time=dt.datetime.now(),
+        end_time=dt.datetime.now(),
+        cache_hit=False,
+    )
+
+    assert logging_obj.model_call_details["response_cost"] == expected_cost
+    standard_logging_object = logging_obj.model_call_details["standard_logging_object"]
+    assert standard_logging_object is not None
+    assert standard_logging_object["response_cost"] == expected_cost
+    assert standard_logging_object["status"] == "success"
+
+
 def test_non_streaming_interactions_success_sets_response_cost_and_usage():
     import datetime as dt
 
