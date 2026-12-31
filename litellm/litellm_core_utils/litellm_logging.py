@@ -98,6 +98,7 @@ from litellm.litellm_core_utils.redact_messages import (
 )
 from litellm.llms.base_llm.ocr.transformation import OCRResponse
 from litellm.llms.base_llm.search.transformation import SearchResponse
+from litellm.llms.byteplus.audio_generation.types import SeedAudioGenerationResponse
 from litellm.responses.utils import ResponseAPILoggingUtils
 from litellm.types.agents import LiteLLMSendMessageResponse
 from litellm.types.containers.main import ContainerObject
@@ -2360,6 +2361,7 @@ class Logging(LiteLLMLoggingBaseClass):
             or isinstance(logging_result, dict)
             and logging_result.get("object") == "search"  # Search API (dict format)
             or isinstance(logging_result, VideoObject)
+            or isinstance(logging_result, SeedAudioGenerationResponse)
             or isinstance(logging_result, ContainerObject)
             or isinstance(logging_result, LiteLLMSendMessageResponse)  # A2A
             or (self.call_type == CallTypes.call_mcp_tool.value)
