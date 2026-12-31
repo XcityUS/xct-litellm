@@ -1887,6 +1887,18 @@ model LiteLLM_BytePlusVideoTask {
   @@index([created_at])
 }
 
+model LiteLLM_AudioGenerationJob {
+  id         String   @id
+  owner_id   String
+  status     String   @default("in_progress")
+  result     Json?
+  error      Json?
+  created_at DateTime @default(now()) @client.Timestamptz(6)
+  updated_at DateTime @default(now()) @client.Timestamptz(6)
+
+  @@index([created_at])
+}
+
 model LiteLLM_AssetVerification {
   id              String   @id
   owner_id        String

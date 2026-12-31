@@ -1,13 +1,20 @@
 from collections.abc import Mapping
 from typing import Final, cast  # noqa: TID251  # request JSON is runtime-validated before casts
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
-import litellm
 from litellm.llms.byteplus.audio_generation.types import SeedAudioGenerationResponse
 from litellm.llms.byteplus.audio_generation.validation import parse_seed_audio_generation_request
-from litellm.llms.byteplus.audio_speech.transformation import BytePlusSeedAudioException
+from litellm.proxy.audio_generation_endpoints.jobs import (
+    JOB_TIMEOUT_SECONDS,
+    AudioJob,
+    detached_request,
+    job_owner,
+    job_runner,
+    job_store,
+    prefers_async,
+)
 from litellm.proxy.auth.user_api_key_auth import UserAPIKeyAuth, user_api_key_auth
 from litellm.proxy.common_request_processing import ProxyBaseLLMRequestProcessing
 
@@ -49,6 +56,56 @@ async def audio_generations(
     fastapi_response: Response,
     user_api_key_dict: UserAPIKeyAuth = Depends(user_api_key_auth),  # noqa: B008  # FastAPI dependency injection
 ) -> SeedAudioGenerationResponse | object:
+    raw_body: Final = cast(  # cast-ok: request JSON is validated as an object before fields are read
+        object, await request.json()
+    )
+    body: Final = _request_mapping(raw_body)
+    try:
+        parse_seed_audio_generation_request(
+            model=body.get("model"),
+            content=body.get("content"),
+            output_format=body.get("output_format"),
+            audio_config=body.get("audio_config"),
+            watermark=body.get("watermark"),
+            include=body.get("include"),
+            dubbing_config=body.get("dubbing_config"),
+            extra_keys=tuple(body),
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    store: Final = job_store() if prefers_async(request) else None
+    if store is None:
+        return await _generate(request, fastapi_response, user_api_key_dict, body)
+    background_request: Final = await detached_request(request)
+    outcome: Final = await job_runner.start(
+        store,
+        job_owner(user_api_key_dict),
+        lambda: _generate(background_request, fastapi_response, user_api_key_dict, body),
+    )
+    if isinstance(outcome, AudioJob):
+        return JSONResponse(status_code=202, content=outcome.model_dump(mode="json"))
+    return outcome
+
+
+@router.get("/v1/audio/generations/{job_id}", tags=["audio"])  # mutable-ok: FastAPI route tags are a list
+@router.get("/audio/generations/{job_id}", tags=["audio"])  # mutable-ok: FastAPI route tags are a list
+async def audio_generation_job(
+    job_id: str,
+    user_api_key_dict: UserAPIKeyAuth = Depends(user_api_key_auth),  # noqa: B008  # FastAPI dependency injection
+) -> AudioJob:
+    store: Final = job_store()
+    job: Final = await store.read(job_id, job_owner(user_api_key_dict)) if store is not None else None
+    if job is None:
+        raise HTTPException(status_code=404, detail="audio generation job not found")
+    return job
+
+
+async def _generate(
+    request: Request,
+    fastapi_response: Response,
+    user_api_key_dict: UserAPIKeyAuth,
+    body: Mapping[str, object],
+) -> object:
     from litellm.proxy.proxy_server import (
         general_settings,
         llm_router,
@@ -65,24 +122,8 @@ async def audio_generations(
 
     data: Final[dict[str, object]] = {}  # mutable-ok: proxy request processing mutates the request dictionary
     try:
-        raw_body: Final = cast(  # cast-ok: request JSON is validated as an object before fields are read
-            object, await request.json()
-        )
-        body: Final = _request_mapping(raw_body)
-        try:
-            parse_seed_audio_generation_request(
-                model=body.get("model"),
-                content=body.get("content"),
-                output_format=body.get("output_format"),
-                audio_config=body.get("audio_config"),
-                watermark=body.get("watermark"),
-                include=body.get("include"),
-                dubbing_config=body.get("dubbing_config"),
-                extra_keys=tuple(body),
-            )
-        except (TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
         data.update({key: body[key] for key in _GENERATION_KEYS if key in body})  # mutable-ok: proxy request dictionary
+        data.update({"timeout": JOB_TIMEOUT_SECONDS, "num_retries": 0})  # mutable-ok: proxy request dictionary
         processor: Final = ProxyBaseLLMRequestProcessing(data=data)
         result: Final = cast(  # cast-ok: proxy request processing returns the routed generation response
             object,
@@ -107,7 +148,7 @@ async def audio_generations(
         )
     except HTTPException:
         raise
-    except (BytePlusSeedAudioException, TypeError, ValueError, httpx.HTTPError, litellm.APIError) as exc:
+    except Exception as exc:  # noqa: BLE001  # handle_llm_api_exception maps every provider error and re-raises
         failure_processor: Final = ProxyBaseLLMRequestProcessing(data=data)
         await failure_processor.handle_llm_api_exception(
             e=exc,
